@@ -596,6 +596,79 @@ FSeaMesh FSeaLayout::BuildSpecies(const FSeaSpecies& Sp) const
 	return SeaShapes::Fish(Sp.Look);
 }
 
+namespace
+{
+	/**
+	 * The tops of everything solid (rock, arches, caves, the wreck), for setting life down on the real surface.
+	 * The rocks the layout steers round are smooth ellipsoids; the meshes are broken up, so life placed on the
+	 * ellipsoids floated where the rock dipped. This drops a line straight down onto the meshes themselves.
+	 */
+	struct FGroundGrid
+	{
+		static constexpr float Cell = 200.f;
+		TArray<FVector3f> Tris; // three corners per triangle
+		TMultiMap<FIntPoint, int32> Cells;
+
+		void Add(const FSeaMesh& Mesh)
+		{
+			for (int32 t = 0; t + 2 < Mesh.I.Num(); t += 3)
+			{
+				const FVector3f& A = Mesh.P[Mesh.I[t]];
+				const FVector3f& B = Mesh.P[Mesh.I[t + 1]];
+				const FVector3f& C = Mesh.P[Mesh.I[t + 2]];
+				const int32 Index = Tris.Num() / 3;
+				Tris.Add(A);
+				Tris.Add(B);
+				Tris.Add(C);
+				const int32 X0 = FMath::FloorToInt(FMath::Min3(A.X, B.X, C.X) / Cell), X1 = FMath::FloorToInt(FMath::Max3(A.X, B.X, C.X) / Cell);
+				const int32 Y0 = FMath::FloorToInt(FMath::Min3(A.Y, B.Y, C.Y) / Cell), Y1 = FMath::FloorToInt(FMath::Max3(A.Y, B.Y, C.Y) / Cell);
+				for (int32 y = Y0; y <= Y1; ++y)
+				{
+					for (int32 x = X0; x <= X1; ++x)
+					{
+						Cells.Add(FIntPoint(x, y), Index);
+					}
+				}
+			}
+		}
+
+		/** The highest solid surface straight below (or above) X, Y, or false if there is none. */
+		bool Top(float X, float Y, float& OutZ, float& OutUp) const
+		{
+			bool bHit = false;
+			TArray<int32> Found;
+			Cells.MultiFind(FIntPoint(FMath::FloorToInt(X / Cell), FMath::FloorToInt(Y / Cell)), Found);
+			for (const int32 Index : Found)
+			{
+				const FVector3f& A = Tris[Index * 3];
+				const FVector3f& B = Tris[Index * 3 + 1];
+				const FVector3f& C = Tris[Index * 3 + 2];
+				const float D = (B.Y - C.Y) * (A.X - C.X) + (C.X - B.X) * (A.Y - C.Y);
+				if (FMath::Abs(D) < 1e-3f)
+				{
+					continue;
+				}
+				const float L1 = ((B.Y - C.Y) * (X - C.X) + (C.X - B.X) * (Y - C.Y)) / D;
+				const float L2 = ((C.Y - A.Y) * (X - C.X) + (A.X - C.X) * (Y - C.Y)) / D;
+				const float L3 = 1.f - L1 - L2;
+				if (L1 < 0.f || L2 < 0.f || L3 < 0.f)
+				{
+					continue;
+				}
+				const float Z = L1 * A.Z + L2 * B.Z + L3 * C.Z;
+				if (!bHit || Z > OutZ)
+				{
+					bHit = true;
+					OutZ = Z;
+					// The highest surface of a closed shape always faces up, whichever way its corners wind.
+					OutUp = FMath::Abs(FVector3f::CrossProduct(B - A, C - A).GetSafeNormal().Z);
+				}
+			}
+			return bHit;
+		}
+	};
+}
+
 TArray<FSeaPiece> FSeaLayout::BuildPieces(bool bWithGeometry) const
 {
 	TArray<FSeaPiece> Pieces;
@@ -646,6 +719,7 @@ TArray<FSeaPiece> FSeaLayout::BuildPieces(bool bWithGeometry) const
 	}
 
 	// Rock that the layout placed (rock lines and pinnacles), one piece per feature.
+	FGroundGrid Ground;
 	TMap<int32, int32> RockPiece;
 	for (const FSeaObstacle& O : Obstacles)
 	{
@@ -669,8 +743,73 @@ TArray<FSeaPiece> FSeaLayout::BuildPieces(bool bWithGeometry) const
 		const int32 Detail = Largest > 500.f ? 5 : (Largest > 150.f ? 4 : 3);
 		FSeaMesh Rock = SeaShapes::Rock(FVector3f(O.Radii), O.Seed, O.Roughness, Detail);
 		Rock.Transform(FTransform3f(FRotator3f(0.f, O.Yaw, 0.f), FVector3f(O.Centre)));
+		Ground.Add(Rock);
 		Pieces[*Index].Mesh.Append(Rock);
 	}
+
+	// Arches, caves and the wreck are built first, so life anywhere in the layout can be set down on them.
+	TMap<int32, FSeaMesh> Solid;
+	if (bWithGeometry)
+	{
+		for (int32 F = 0; F < Features.Num(); ++F)
+		{
+			const TSharedPtr<FJsonObject> O = Features[F]->AsObject();
+			if (!O.IsValid())
+			{
+				continue;
+			}
+			const FString Type = Str(O, TEXT("type"), TEXT(""));
+			const int32 Seed = static_cast<int32>(Num(O, TEXT("seed"), F * 101 + 7));
+			const TArray<double> At = Nums(O, TEXT("at"));
+			if (Type == TEXT("arch") && At.Num() >= 2)
+			{
+				const float Hole = Num(O, TEXT("hole"), 3.0) * M, Thick = Num(O, TEXT("thick"), 2.0) * M;
+				FSeaMesh Mesh = SeaShapes::Arch(Hole, Thick, Seed);
+				const FVector3f C(At[0] * M, At[1] * M, SeabedZ(At[0] * M, At[1] * M) + Hole * 0.85f);
+				Mesh.Transform(FTransform3f(FRotator3f(0.f, Num(O, TEXT("yaw"), 0.0), Num(O, TEXT("lean"), 0.0)), C));
+				Ground.Add(Mesh);
+				Solid.Add(F, MoveTemp(Mesh));
+			}
+			else if (Type == TEXT("cave"))
+			{
+				TArray<FVector3f> Path;
+				for (const TArray<double>& P : Rows(O, TEXT("path")))
+				{
+					if (P.Num() >= 3)
+					{
+						Path.Add(FVector3f(P[0] * M, P[1] * M, SeabedZ(P[0] * M, P[1] * M) + P[2] * M));
+					}
+				}
+				FSeaMesh Mesh = SeaShapes::Tunnel(Path, Num(O, TEXT("radius"), 2.5) * M, Num(O, TEXT("wall"), 2.0) * M, Seed);
+				Ground.Add(Mesh);
+				Solid.Add(F, MoveTemp(Mesh));
+			}
+			else if (Type == TEXT("wreck") && At.Num() >= 2)
+			{
+				const float Length = Num(O, TEXT("length"), 22.0) * M;
+				FSeaMesh Mesh = SeaShapes::Wreck(Length, Seed);
+				// The keel sits Sink into the sand; it lies over by Roll.
+				const float Sink = Num(O, TEXT("sink"), 0.6) * M;
+				const FVector3f C(At[0] * M, At[1] * M, SeabedZ(At[0] * M, At[1] * M) - Sink);
+				Mesh.Transform(FTransform3f(FRotator3f(Num(O, TEXT("pitch"), 0.0), Num(O, TEXT("yaw"), 0.0), Num(O, TEXT("roll"), 20.0)), C));
+				Ground.Add(Mesh);
+				Solid.Add(F, MoveTemp(Mesh));
+			}
+		}
+	}
+	// Where life stands: the sand, or the top of whatever solid is over it. Up is how level that spot is (1 flat).
+	auto Stand = [this, &Ground](float X, float Y, float& Up) -> float
+	{
+		float Z = SeabedZ(X, Y);
+		Up = 1.f;
+		float Top = 0.f, TopUp = 1.f;
+		if (Ground.Top(X, Y, Top, TopUp) && Top > Z)
+		{
+			Z = Top;
+			Up = TopUp;
+		}
+		return Z;
+	};
 
 	// Everything else, in the order the layout lists it.
 	for (int32 F = 0; F < Features.Num(); ++F)
@@ -710,33 +849,15 @@ TArray<FSeaPiece> FSeaLayout::BuildPieces(bool bWithGeometry) const
 
 		if (Type == TEXT("arch") && At.Num() >= 2)
 		{
-			const float Hole = Num(O, TEXT("hole"), 3.0) * M, Thick = Num(O, TEXT("thick"), 2.0) * M;
-			FSeaMesh Mesh = SeaShapes::Arch(Hole, Thick, Seed);
-			const FVector3f C(At[0] * M, At[1] * M, SeabedZ(At[0] * M, At[1] * M) + Hole * 0.85f);
-			Mesh.Transform(FTransform3f(FRotator3f(0.f, Num(O, TEXT("yaw"), 0.0), Num(O, TEXT("lean"), 0.0)), C));
-			NewPiece(TEXT("Arch"), ESeaSurface::Rock, true).Mesh = MoveTemp(Mesh);
+			NewPiece(TEXT("Arch"), ESeaSurface::Rock, true).Mesh = MoveTemp(Solid.FindChecked(F));
 		}
 		else if (Type == TEXT("cave"))
 		{
-			TArray<FVector3f> Path;
-			for (const TArray<double>& P : Rows(O, TEXT("path")))
-			{
-				if (P.Num() >= 3)
-				{
-					Path.Add(FVector3f(P[0] * M, P[1] * M, SeabedZ(P[0] * M, P[1] * M) + P[2] * M));
-				}
-			}
-			NewPiece(TEXT("Cave"), ESeaSurface::Rock, true).Mesh = SeaShapes::Tunnel(Path, Num(O, TEXT("radius"), 2.5) * M, Num(O, TEXT("wall"), 2.0) * M, Seed);
+			NewPiece(TEXT("Cave"), ESeaSurface::Rock, true).Mesh = MoveTemp(Solid.FindChecked(F));
 		}
 		else if (Type == TEXT("wreck") && At.Num() >= 2)
 		{
-			const float Length = Num(O, TEXT("length"), 22.0) * M;
-			FSeaMesh Mesh = SeaShapes::Wreck(Length, Seed);
-			// The keel sits Sink into the sand; it lies over by Roll.
-			const float Sink = Num(O, TEXT("sink"), 0.6) * M;
-			const FVector3f C(At[0] * M, At[1] * M, SeabedZ(At[0] * M, At[1] * M) - Sink);
-			Mesh.Transform(FTransform3f(FRotator3f(Num(O, TEXT("pitch"), 0.0), Num(O, TEXT("yaw"), 0.0), Num(O, TEXT("roll"), 20.0)), C));
-			NewPiece(TEXT("Wreck"), ESeaSurface::Wreck, true).Mesh = MoveTemp(Mesh);
+			NewPiece(TEXT("Wreck"), ESeaSurface::Wreck, true).Mesh = MoveTemp(Solid.FindChecked(F));
 		}
 		else if (Type == TEXT("kelp"))
 		{
@@ -757,7 +878,9 @@ TArray<FSeaPiece> FSeaLayout::BuildPieces(bool bWithGeometry) const
 						C = FLinearColor(C.R * Tint.R * 2.f, C.G * Tint.G * 2.f, C.B * Tint.B * 2.f, 1.f);
 					}
 				}
-				const float Z = GroundZ(Pts[i].X, Pts[i].Y) - 15.f;
+				float Up = 1.f;
+				// Sunk a little, deeper on a slope, so the holdfast grips the rock rather than hanging off it.
+				const float Z = Stand(Pts[i].X, Pts[i].Y, Up) - 15.f - 25.f * (1.f - Up);
 				Plant.Transform(FTransform3f(FRotator3f(0.f, 360.f * SeaNoise::Rand(i + 90, Seed), 0.f), FVector3f(Pts[i].X, Pts[i].Y, Z)));
 				Piece.Mesh.Append(Plant);
 			}
@@ -802,7 +925,28 @@ TArray<FSeaPiece> FSeaLayout::BuildPieces(bool bWithGeometry) const
 				{
 					Thing = SeaShapes::Crustacean(S, bCrab, Col, Seed * 1000 + i);
 				}
-				const float Z = GroundZ(Pts[i].X, Pts[i].Y) - S * 0.05f;
+				float Up = 1.f;
+				const float Here = Stand(Pts[i].X, Pts[i].Y, Up);
+				// On rock or the wreck, only where there is something to stand on all round: a spot on a thin beam
+				// or the very edge of a rock has a drop close by, and whatever stood there would hang over it, so it
+				// is skipped. The sea floor itself, steep as the drop-off is, always counts as firm.
+				bool bFirm = Here <= SeabedZ(Pts[i].X, Pts[i].Y) + 10.f;
+				for (int32 k = 0; k < 4 && !bFirm; ++k)
+				{
+					const float A = PI * 0.5f * k + 0.4f;
+					float NearUp = 1.f;
+					if (Stand(Pts[i].X + FMath::Cos(A) * S * 0.3f, Pts[i].Y + FMath::Sin(A) * S * 0.3f, NearUp) < Here - S * 0.35f)
+					{
+						break;
+					}
+					bFirm = k == 3;
+				}
+				if (!bFirm)
+				{
+					continue;
+				}
+				// Sunk a little into the surface, more on a slope, so no edge of it hangs in the water.
+				const float Z = Here - S * (0.08f + 0.25f * (1.f - Up));
 				Thing.Transform(FTransform3f(FRotator3f(0.f, 360.f * SeaNoise::Rand(i + 90, Seed), 0.f), FVector3f(Pts[i].X, Pts[i].Y, Z)));
 				Piece.Mesh.Append(Thing);
 			}

@@ -22,7 +22,17 @@
 
 ### Not yet checked
 
-Nothing has been compiled or run yet. The first build on Ernest will show compile errors, if any, and the first screenshots will show whether the light and colours need tuning.
+Builds on Ernest (17 Dec, Unreal 5.8):
+
+- First build: the game module compiled; the editor tool couldn't find the game's headers (fixed in 0.1.1).
+- Second build (0.1.1): everything built (61 sea pieces, 19 species) and five screenshots were taken. The sand, ripples and surface looked right. Shaded rock showed black, some coral and tubes floated above rock, the arch and the wreck, the player's fish showed side-on, and no shot showed kelp or sharks. Unreal also wrote an Android file-server block with a generated token into DefaultEngine.ini; it was put back and not committed.
+- Fixes for the third build (0.1.2): the sky light is set up before it is spawned so real-time capture takes, a soft shadowless fill light lifts shaded sides, life is set down on the real rock, arch, cave and wreck meshes (not the smooth shapes fish steer round), the fish turns to the view in screenshots, the Android file-server plugin is off so no token is written, and Tools\shots.ps1 takes a standard set of seven views including the kelp, the cave and the drop-off.
+- Third build (0.1.2): built cleanly and all seven shots came out at 1600x900 with no token written. Shaded rock is teal, not black; kelp, the cave mouth and the lagoon arch read well; the fish faces the view. Still wrong: the wreck camera was under the sand, tubes seemed to hang near the wreck, rocks on the lip hid the drop-off, and the deep water was flat bright cyan.
+- Fixes for the fourth build (0.1.3): the fill light, sky light and water colour dim as the camera goes deeper; life on rock or the wreck is skipped where it would hang over a drop (a thin beam or a rock's edge); the rocks at the foot of the drop-off moved from its lip to its foot (y = 101 m); the wreck, cave and drop-off views moved. Still to look at: rock shadows on the sand have blocky edges, and kelp stalks are thin.
+- Fourth build (0.1.3): built cleanly. The drop-off is dark with its wall and lip in view, shaded rock stays teal, nothing visibly floats. Still wrong: the wreck's water was bright cyan, no shark showed in any view, the drop-off wall had a checkerboard pattern, and the player's fish looked washed out with a streaky tail.
+- Fixes for the fifth build (0.1.4): auto exposure is held down as the camera goes deeper; the sea floor's pattern is smooth 3D noise instead of square cells and sine products; reef and ranger sharks keep closer to home (4 and 3 of them) and a sharks view was added; the drop-off view looks level; kelp stalks are thicker at the base; the fish is less glossy and motion blur is turned down.
+- Fifth build (0.1.4): built cleanly. The wreck's water is deep teal, the checkerboard is gone and two sharks show. But every view came out too dark (the drop-off almost black, the shallows a third darker), because Unreal's default exposure bias is +1 and the override started from 0. The fins still streak edge-on, and the sharks camera sat on the sand.
+- Fixes for the sixth build (0.1.5): exposure starts from Unreal's +1 and drops by under a stop at the bottom of the drop-off; the lights never dim below 30%; fins have some thickness; the sharks view is 3 m higher. Still to look at: blocky rock shadows on the sand and the jagged foot of the arch.
 
 ## Next: Maijel accounts (0.2)
 

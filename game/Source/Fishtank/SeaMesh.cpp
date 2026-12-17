@@ -414,7 +414,7 @@ namespace SeaShapes
 		// The stalk: two thin crossing strips, so it reads from every side.
 		for (int32 k = 0; k < 2; ++k)
 		{
-			const FVector3f Across = k == 0 ? FVector3f(2.f, 0.f, 0.f) : FVector3f(0.f, 2.f, 0.f);
+			const FVector3f Across = k == 0 ? FVector3f(1.f, 0.f, 0.f) : FVector3f(0.f, 1.f, 0.f);
 			const int32 Steps = 6;
 			const int32 Base = M.Num();
 			for (int32 s = 0; s <= Steps; ++s)
@@ -422,8 +422,10 @@ namespace SeaShapes
 				const float t = static_cast<float>(s) / Steps;
 				const FVector3f Spine(Rand(2, Seed) * 6.f * t * t, Rand(3, Seed) * 6.f * t * t, Height * t);
 				const float Sway = Spine.Z / Total;
-				M.Add(Spine - Across, FVector2f(Plant, Sway), Stalk);
-				M.Add(Spine + Across, FVector2f(Plant, Sway), Stalk);
+				// Thick at the holdfast, tapering to the crown.
+				const float Half = FMath::Lerp(4.5f, 2.5f, t);
+				M.Add(Spine - Across * Half, FVector2f(Plant, Sway), Stalk);
+				M.Add(Spine + Across * Half, FVector2f(Plant, Sway), Stalk);
 			}
 			for (int32 s = 0; s < Steps; ++s)
 			{
@@ -559,12 +561,15 @@ namespace SeaShapes
 		}
 
 		// Fins are thin plates, drawn on both faces.
-		auto Plate = [&M](const TArray<FVector3f>& Outline, const FLinearColor& Colour, float Thick, float SwayFrom, float SwayTo, float X0, float X1)
+		auto Plate = [&M, Len](const TArray<FVector3f>& Outline, const FLinearColor& Colour, float Thick, float SwayFrom, float SwayTo, float X0, float X1)
 		{
 			// A fan from the first point. Thick: how far apart the two faces are.
 			for (int32 Face = 0; Face < 2; ++Face)
 			{
-				const float Off = Face == 0 ? -Thick : Thick;
+				// Paper-thin fins break into streaks under the renderer's frame smoothing when seen edge-on,
+				// so give them some body: at least 1.2% of the fish's length apart.
+				const float T = FMath::Max(Thick, Len * 0.012f);
+				const float Off = Face == 0 ? -T : T;
 				const int32 Base = M.Num();
 				for (const FVector3f& Q : Outline)
 				{
