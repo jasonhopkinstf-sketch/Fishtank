@@ -10,7 +10,7 @@ $spots = [ordered]@{
     cave    = @('71,-55,-5', 90, -8)      # the mouth of the swim-through at the east point
     arch    = @('28,41,-12', 90, -5)      # the arch outside the reef
     wreck   = @('-30,57,-16', 90, -12)    # the scow on the outer slope
-    sharks  = @('5,52,-18', 90, -3)       # the outer slope, where the reef sharks patrol
+    sharks  = @('5,52,-15', 90, -3)       # the outer slope, where the reef sharks patrol
     dropoff = @('0,116,-40', 270, -4)     # out past the drop-off, looking back up the wall where the sharks are
 }
 $failed = 0

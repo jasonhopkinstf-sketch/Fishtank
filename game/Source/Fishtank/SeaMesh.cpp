@@ -561,12 +561,15 @@ namespace SeaShapes
 		}
 
 		// Fins are thin plates, drawn on both faces.
-		auto Plate = [&M](const TArray<FVector3f>& Outline, const FLinearColor& Colour, float Thick, float SwayFrom, float SwayTo, float X0, float X1)
+		auto Plate = [&M, Len](const TArray<FVector3f>& Outline, const FLinearColor& Colour, float Thick, float SwayFrom, float SwayTo, float X0, float X1)
 		{
 			// A fan from the first point. Thick: how far apart the two faces are.
 			for (int32 Face = 0; Face < 2; ++Face)
 			{
-				const float Off = Face == 0 ? -Thick : Thick;
+				// Paper-thin fins break into streaks under the renderer's frame smoothing when seen edge-on,
+				// so give them some body: at least 1.2% of the fish's length apart.
+				const float T = FMath::Max(Thick, Len * 0.012f);
+				const float Off = Face == 0 ? -T : T;
 				const int32 Base = M.Num();
 				for (const FVector3f& Q : Outline)
 				{

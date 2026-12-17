@@ -209,7 +209,7 @@ void AFishtankGameMode::SpawnWater()
 	Post->bUnbound = true;
 	FPostProcessSettings& P = Post->Settings;
 	P.bOverride_AutoExposureBias = true;
-	P.AutoExposureBias = 0.f;
+	P.AutoExposureBias = 1.f; // Unreal's own default; 0 is a full stop darker
 	P.bOverride_AutoExposureMethod = true;
 	P.AutoExposureMethod = AEM_Histogram;
 	P.bOverride_AutoExposureMinBrightness = true;
@@ -246,7 +246,7 @@ void AFishtankGameMode::SetDepthLight()
 	}
 	// About a fifth of the light from the water around is lost for every 5 m down, but never all of it.
 	const float Depth = FMath::Max(0.f, -PC->PlayerCameraManager->GetCameraLocation().Z / 100.f);
-	const float F = FMath::Clamp(FMath::Exp(-Depth / 22.f), 0.15f, 1.f);
+	const float F = FMath::Clamp(FMath::Exp(-Depth / 22.f), 0.3f, 1.f);
 	if (FillLight)
 	{
 		FillLight->SetIntensity(1.1f * F);
@@ -259,11 +259,11 @@ void AFishtankGameMode::SetDepthLight()
 	{
 		WaterFog->SetFogInscatteringColor(FLinearColor(0.03f, 0.16f, 0.2f) * (0.3f + 0.7f * F));
 	}
-	// Auto exposure would brighten the deep straight back up; hold it down, about one and a half stops at the
-	// bottom of the drop-off, so going deeper looks darker.
+	// Auto exposure would brighten the deep straight back up; hold it down from Unreal's default of +1,
+	// by under a stop at the bottom of the drop-off, so going deeper looks darker but stays readable.
 	if (Post)
 	{
-		Post->Settings.AutoExposureBias = -1.8f * (1.f - F);
+		Post->Settings.AutoExposureBias = 1.f - 1.1f * (1.f - F);
 	}
 }
 
