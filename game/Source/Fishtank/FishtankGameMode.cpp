@@ -80,7 +80,7 @@ void AFishtankGameMode::StartPlay()
 	{
 		ASeaWorld* Sea = World->SpawnActor<ASeaWorld>();
 		Sea->Build(Layout);
-		ASeaLife* Life = World->SpawnActor<ASeaLife>();
+		Life = World->SpawnActor<ASeaLife>();
 		Life->Build(Layout);
 	}
 	SpawnWater();
@@ -331,6 +331,10 @@ void AFishtankGameMode::Tick(float Dt)
 			Fish->HoldAt(ShotSpot, ShotView);
 		}
 	}
+	if (ShotStage == 0 && Clock > 3.f)
+	{
+		FrameTimes.Add(Dt);
+	}
 	if (ShotStage == 0 && Clock > 8.f)
 	{
 		WriteSettingsNote();
@@ -391,6 +395,23 @@ void AFishtankGameMode::WriteSettingsNote() const
 	if (Post)
 	{
 		Note += FString::Printf(TEXT("exposure.bias=%.3f\n"), Post->Settings.AutoExposureBias);
+	}
+	if (Life)
+	{
+		Note += FString::Printf(TEXT("fish=%d\n"), Life->CountFish());
+	}
+	if (FrameTimes.Num() > 0)
+	{
+		// Average frames a second, and the slowest 1% of frames as frames a second.
+		TArray<float> Sorted = FrameTimes;
+		Sorted.Sort();
+		float Sum = 0.f;
+		for (const float T : Sorted)
+		{
+			Sum += T;
+		}
+		const float Slow = Sorted[FMath::Clamp(FMath::FloorToInt(Sorted.Num() * 0.99f), 0, Sorted.Num() - 1)];
+		Note += FString::Printf(TEXT("fps.avg=%.1f fps.low1pct=%.1f frames=%d\n"), Sorted.Num() / FMath::Max(Sum, 0.001f), 1.f / FMath::Max(Slow, 0.0001f), Sorted.Num());
 	}
 	Note += SeaMeshAsset::DescribeMaterialLoads();
 	FFileHelper::SaveStringToFile(Note, *FPaths::ChangeExtension(ShotPath, TEXT("txt")));

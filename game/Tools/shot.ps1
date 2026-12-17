@@ -6,13 +6,8 @@
 param([string]$Out = 'shots\cove.png', [string]$At = '0,-60,-3', [double]$Yaw = 90, [double]$Pitch = -5, [string]$Engine = '', [string]$Off = '', [switch]$Hud)
 $game = Split-Path -Parent $PSScriptRoot
 Set-Location $game
-if (-not $Engine) {
-    $dat = Join-Path $env:ProgramData 'Epic\UnrealEngineLauncher\LauncherInstalled.dat'
-    if (Test-Path $dat) {
-        $Engine = (Get-Content $dat -Raw | ConvertFrom-Json).InstallationList | Where-Object { $_.AppName -like 'UE_*' } |
-            Sort-Object { [version]($_.AppName -replace 'UE_', '') } | Select-Object -Last 1 -ExpandProperty InstallLocation
-    }
-}
+. (Join-Path $PSScriptRoot 'engine.ps1')
+if (-not $Engine) { $Engine = Find-FishtankEngine }
 $outPath = [System.IO.Path]::GetFullPath((Join-Path $game $Out))
 New-Item -ItemType Directory -Force -Path (Split-Path $outPath) | Out-Null
 & "$Engine\Engine\Binaries\Win64\UnrealEditor.exe" "$game\Fishtank.uproject" -game -windowed -ResX=1600 -ResY=900 -ForceRes "-FTShot=$outPath" "-FTCam=$At,$Yaw,$Pitch" "-FTOff=$Off" $(if ($Hud) { '-FTHud' }) | Out-Null

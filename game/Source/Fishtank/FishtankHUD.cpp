@@ -48,7 +48,12 @@ void AFishtankHUD::Tick(float DeltaSeconds)
 		{
 			bBigMap = !bBigMap;
 		}
+		if (PlayerOwner->WasInputKeyJustPressed(EKeys::F))
+		{
+			bShowFps = !bShowFps;
+		}
 	}
+	SmoothDt = FMath::Lerp(SmoothDt, FMath::Max(DeltaSeconds, 0.0001f), 0.05f);
 }
 
 void AFishtankHUD::DrawHUD()
@@ -76,6 +81,10 @@ void AFishtankHUD::DrawHUD()
 			const float Size = 270.f * Scale;
 			DrawMap(*Layout, Canvas->ClipX - Size - 20.f * Scale, 20.f * Scale, Size, false);
 		}
+	}
+	if (bShowFps)
+	{
+		DrawText(FString::Printf(TEXT("%.0f frames a second"), 1.f / SmoothDt), Ink, 20.f * Scale, 20.f * Scale, GEngine->GetMediumFont(), Scale * 1.2f);
 	}
 	if (bShowControls)
 	{
@@ -193,7 +202,7 @@ void AFishtankHUD::DrawControls(float Scale)
 		TEXT("Swim:  W forward,  S back,  A and D sideways"),
 		TEXT("Up and down:  Space up,  C or Ctrl down"),
 		TEXT("Faster:  hold Shift"),
-		TEXT("Map:  M        Hide this:  H        Quit:  Esc"),
+		TEXT("Map:  M      Frame rate:  F      Hide this:  H      Quit:  Esc"),
 	};
 	UFont* Font = GEngine->GetMediumFont();
 	const int32 Count = static_cast<int32>(UE_ARRAY_COUNT(Lines));

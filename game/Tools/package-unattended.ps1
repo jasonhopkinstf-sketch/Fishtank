@@ -7,14 +7,9 @@
 param([string]$Engine = '')
 $game = Split-Path -Parent $PSScriptRoot
 Set-Location $game
-if (-not $Engine) {
-    $dat = Join-Path $env:ProgramData 'Epic\UnrealEngineLauncher\LauncherInstalled.dat'
-    if (Test-Path $dat) {
-        $Engine = (Get-Content $dat -Raw | ConvertFrom-Json).InstallationList | Where-Object { $_.AppName -like 'UE_*' } |
-            Sort-Object { [version]($_.AppName -replace 'UE_', '') } | Select-Object -Last 1 -ExpandProperty InstallLocation
-    }
-}
-if (-not $Engine -or -not (Test-Path "$Engine\Engine\Build\BatchFiles\RunUAT.bat")) { 'No Unreal Engine found.'; exit 1 }
+. (Join-Path $PSScriptRoot 'engine.ps1')
+if (-not $Engine) { $Engine = Find-FishtankEngine }
+if (-not $Engine -or -not (Test-Path "$Engine\Engine\Build\BatchFiles\RunUAT.bat")) { "Unreal Engine $FishtankEngine not found."; exit 1 }
 "engine=$Engine"
 if (Get-Process UnrealEditor -ErrorAction SilentlyContinue) { 'The Unreal editor is running; not packaging.'; exit 1 }
 if (-not (Test-Path 'Content\Fishtank\Generated')) { 'The sea has not been made yet: run Tools\build-unattended.ps1 first.'; exit 1 }
