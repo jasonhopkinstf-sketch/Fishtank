@@ -39,6 +39,13 @@ struct FSeaGroup
 	float MinDepth = 100.f, MaxDepth = 3000.f; // cm below the surface
 };
 
+/** A named place for the map (0.2.0): a feature in sea.json with a "label". */
+struct FSeaLandmark
+{
+	FString Label;
+	FVector2D At = FVector2D::ZeroVector; // cm, world
+};
+
 /** A rock as the layout sees it: an ellipsoid (for placing things on it and for fish to steer round). */
 struct FSeaObstacle
 {
@@ -80,6 +87,7 @@ public:
 	const TArray<FSeaSpecies>& GetSpecies() const { return Species; }
 	const TArray<FSeaGroup>& GetGroups() const { return Groups; }
 	const TArray<FSeaObstacle>& GetObstacles() const { return Obstacles; }
+	const TArray<FSeaLandmark>& GetLandmarks() const { return Landmarks; }
 	const FSeaSpecies* FindSpecies(const FString& Id) const;
 	/** Where the player starts, and which way they face (yaw, degrees). */
 	FVector GetStart() const { return Start; }
@@ -100,6 +108,7 @@ private:
 	TArray<FSeaSpecies> Species;
 	TArray<FSeaGroup> Groups;
 	TArray<FSeaObstacle> Obstacles;     // filled by Load, from the rock features
+	TArray<FSeaLandmark> Landmarks;     // filled by Load, from features with a label
 	FVector Start = FVector(0, -6000, -300);
 	float StartYaw = 90.f;
 	FBox Bounds = FBox(FVector(-12000, -10000, -6000), FVector(12000, 12000, -30));

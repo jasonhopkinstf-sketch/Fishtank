@@ -390,6 +390,54 @@ bool FSeaLayout::Load(const FString& JsonPath, FString& OutError)
 	{
 		Features = *List;
 	}
+	// Named places for the map: where a labelled feature sits, or the middle of its line or path.
+	for (const TSharedPtr<FJsonValue>& V : Features)
+	{
+		if (!V.IsValid())
+		{
+			continue;
+		}
+		const TSharedPtr<FJsonObject> F = V->AsObject();
+		const FString Label = F.IsValid() ? Str(F, TEXT("label"), TEXT("")) : FString();
+		if (Label.IsEmpty())
+		{
+			continue;
+		}
+		TArray<double> At = Nums(F, TEXT("at"));
+		if (At.Num() < 2)
+		{
+			At = Nums(F, TEXT("around"));
+		}
+		FVector2D Where;
+		if (At.Num() >= 2)
+		{
+			Where = FVector2D(At[0], At[1]) * M;
+		}
+		else
+		{
+			TArray<TArray<double>> Points = Rows(F, TEXT("path"));
+			if (Points.Num() == 0)
+			{
+				Points = Rows(F, TEXT("line"));
+			}
+			FVector2D Sum = FVector2D::ZeroVector;
+			int32 N = 0;
+			for (const TArray<double>& P : Points)
+			{
+				if (P.Num() >= 2)
+				{
+					Sum += FVector2D(P[0], P[1]);
+					++N;
+				}
+			}
+			if (N == 0)
+			{
+				continue;
+			}
+			Where = Sum / N * M;
+		}
+		Landmarks.Add({ Label, Where });
+	}
 	PlaceRocks();
 	// Each group's home sits halfway between its depths, but never inside the floor.
 	for (FSeaGroup& G : Groups)

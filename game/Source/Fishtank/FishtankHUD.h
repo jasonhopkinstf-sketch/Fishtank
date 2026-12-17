@@ -1,0 +1,36 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/HUD.h"
+#include "FishtankHUD.generated.h"
+
+class FSeaLayout;
+class UTexture2D;
+
+/**
+ * What is drawn over the sea (0.2.0): the controls in the bottom-left corner (H hides them), a map of the cove in
+ * the top-right with you on it (M makes it big), and how deep you are. Nothing is drawn while a screenshot is taken.
+ */
+UCLASS()
+class FISHTANK_API AFishtankHUD : public AHUD
+{
+	GENERATED_BODY()
+
+public:
+	AFishtankHUD();
+	virtual void Tick(float DeltaSeconds) override;
+	virtual void DrawHUD() override;
+
+private:
+	/** The map's picture: the seabed seen from above, shaded by depth, rock darker. Made once. */
+	void MakeMapPicture(const FSeaLayout& Layout);
+	void DrawMap(const FSeaLayout& Layout, float X, float Y, float Size, bool bLabels);
+	void DrawControls(float Scale);
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTexture2D> MapPicture;
+
+	FBox2D MapArea = FBox2D(FVector2D(-12000.0, -10000.0), FVector2D(12000.0, 12000.0)); // cm, world
+	bool bShowControls = true;
+	bool bBigMap = false;
+};
