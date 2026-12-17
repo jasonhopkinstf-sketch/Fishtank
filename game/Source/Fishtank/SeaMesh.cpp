@@ -293,6 +293,8 @@ namespace SeaShapes
 		FSeaMesh M;
 		const int32 U = 72, V = 24;
 		const float R = Hole + Thick;
+		// The layout sets the ring's centre this far above the sand (SeaLayout: Hole * 0.85).
+		const float FloorZ = -0.85f * Hole;
 		const FVector3f Offset(Rand(11, Seed) * 40.f, Rand(12, Seed) * 40.f, Rand(13, Seed) * 40.f);
 		for (int32 u = 0; u <= U; ++u)
 		{
@@ -307,8 +309,13 @@ namespace SeaShapes
 				FVector3f Out = FVector3f(FMath::Cos(a) * FMath::Cos(b), 1.35f * FMath::Sin(b), FMath::Sin(a) * FMath::Cos(b));
 				const FVector3f Raw = Centre + Out * r;
 				const FVector3f Q = Raw / 160.f + Offset;
-				const float Bump = 0.32f * Fbm(Q, 5, Seed) + 0.22f * (Ridged(Q * 1.6f, 3, Seed + 3) - 0.5f);
-				const FVector3f Pos = Centre + Out * r * (1.f + Bump);
+				// Near the sand the ridged shards stuck out of the floor at an angle. There the rock flares out
+				// into a smooth skirt instead, so each foot settles into the sand like a mound.
+				const float Sink = FMath::Clamp((FloorZ + Thick - Raw.Z) / (1.5f * Thick), 0.f, 1.f);
+				const float Bump = 0.32f * Fbm(Q, 5, Seed) + 0.22f * (1.f - Sink) * (Ridged(Q * 1.6f, 3, Seed + 3) - 0.5f);
+				FVector3f Pos = Centre + Out * r * (1.f + Bump);
+				Pos.X += Out.X * r * 0.9f * Sink * Sink;
+				Pos.Y += Out.Y * r * 0.9f * Sink * Sink;
 				M.Add(Pos, FVector2f(Rand(5, Seed), 0.f));
 			}
 		}
@@ -587,6 +594,23 @@ namespace SeaShapes
 						M.Tri(Base, Base + k + 1, Base + k);
 					}
 				}
+			}
+			// Close the rim between the two faces. Without it, a fin seen edge-on is two paper-thin sheets with
+			// a gap between, which the renderer breaks into streaks. The material is two-sided, so one winding
+			// does. The rim has its own vertices so it doesn't soften the shading of the faces.
+			const float T = FMath::Max(Thick, Len * 0.012f);
+			const int32 N = Outline.Num();
+			for (int32 k = 0; k < N; ++k)
+			{
+				const FVector3f& Q0 = Outline[k];
+				const FVector3f& Q1 = Outline[(k + 1) % N];
+				const float k0 = FMath::Clamp((Q0.X - X0) / (X1 - X0), 0.f, 1.f), k1 = FMath::Clamp((Q1.X - X0) / (X1 - X0), 0.f, 1.f);
+				const FVector2f U0(0.f, FMath::Lerp(SwayFrom, SwayTo, k0)), U1(0.f, FMath::Lerp(SwayFrom, SwayTo, k1));
+				const int32 A = M.Add(Q0 + FVector3f(0.f, -T, 0.f), U0, Colour);
+				const int32 B = M.Add(Q1 + FVector3f(0.f, -T, 0.f), U1, Colour);
+				const int32 C = M.Add(Q1 + FVector3f(0.f, T, 0.f), U1, Colour);
+				const int32 D = M.Add(Q0 + FVector3f(0.f, T, 0.f), U0, Colour);
+				M.Quad(A, B, C, D);
 			}
 		};
 		const float TailLen = Len * L.Tail;

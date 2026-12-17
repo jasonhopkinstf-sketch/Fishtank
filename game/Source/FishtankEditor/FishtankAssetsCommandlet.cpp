@@ -152,10 +152,14 @@ return c;
 	// checkerboard, worst where the drop-off wall stretches them.
 	const TCHAR* FloorCode = TEXT(R"(
 float3 p = Pos / 100.0;
+// Value noise lines up with its grid, which reads as blocks on a big wall. Turn the grid off the world axes,
+// and further again for the finer octave.
+float3x3 turn = float3x3(0.8, 0.36, -0.48, -0.6, 0.48, -0.64, 0.0, 0.8, 0.6);
+float3 pr = mul(turn, p);
 float nz[2];
 [unroll] for (int o = 0; o < 2; o++)
 {
-	float3 q = p * (o == 0 ? 0.9 : 3.1) + (o == 0 ? float3(0.0, 0.0, 0.0) : float3(17.3, 5.1, 9.7));
+	float3 q = (o == 0 ? pr * 0.9 : mul(turn, pr) * 3.1) + (o == 0 ? float3(0.0, 0.0, 0.0) : float3(17.3, 5.1, 9.7));
 	float3 i = floor(q);
 	float3 f = frac(q);
 	f = f * f * (3.0 - 2.0 * f);
@@ -324,7 +328,8 @@ return c;
 			ToWorld->TransformType = TRANSFORM_World;
 			UMaterialEditingLibrary::ConnectMaterialExpressions(Wiggle, TEXT(""), ToWorld, TEXT(""));
 			UMaterialEditingLibrary::ConnectMaterialProperty(ToWorld, TEXT(""), MP_WorldPositionOffset);
-			UMaterialEditingLibrary::ConnectMaterialProperty(Const(M, 0.6f, 100), TEXT(""), MP_Specular);
+			// Less sheen, so the fish's own colours show in bright water.
+			UMaterialEditingLibrary::ConnectMaterialProperty(Const(M, 0.35f, 100), TEXT(""), MP_Specular);
 			Finish(M);
 		}
 		{
