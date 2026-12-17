@@ -22,7 +22,11 @@
 
 ### Not yet checked
 
-First build on Ernest (17 Dec, Unreal 5.8): the game module compiled and linked; the editor tool stopped at its first include because the game module's folder wasn't on its include path (fixed in 0.1.1). The asset build and the first screenshots are still to come; they will show whether the light and colours need tuning.
+Builds on Ernest (17 Dec, Unreal 5.8):
+
+- First build: the game module compiled; the editor tool couldn't find the game's headers (fixed in 0.1.1).
+- Second build (0.1.1): everything built (61 sea pieces, 19 species) and five screenshots were taken. The sand, ripples and surface looked right. Shaded rock showed black, some coral and tubes floated above rock, the arch and the wreck, the player's fish showed side-on, and no shot showed kelp or sharks. Unreal also wrote an Android file-server block with a generated token into DefaultEngine.ini; it was put back and not committed.
+- Fixes for the third build (0.1.2): the sky light is set up before it is spawned so real-time capture takes, a soft shadowless fill light lifts shaded sides, life is set down on the real rock, arch, cave and wreck meshes (not the smooth shapes fish steer round), the fish turns to the view in screenshots, the Android file-server plugin is off so no token is written, and Tools\shots.ps1 takes a standard set of seven views including the kelp, the cave and the drop-off.
 
 ## Next: Maijel accounts (0.2)
 

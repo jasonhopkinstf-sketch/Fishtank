@@ -142,15 +142,36 @@ void AFishtankGameMode::SpawnWater()
 		DomeActor->GetStaticMeshComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		DomeActor->GetStaticMeshComponent()->SetCastShadow(false);
 	}
-	ASkyLight* Sky = World->SpawnActor<ASkyLight>();
+	// The sky light is set up before it is spawned: real-time capture switched on after a light exists can be
+	// missed by the renderer, and then shaded rock gets no light from the water at all and shows black.
+	ASkyLight* Sky = World->SpawnActorDeferred<ASkyLight>(ASkyLight::StaticClass(), FTransform::Identity);
 	if (USkyLightComponent* S = Sky->GetLightComponent())
 	{
 		S->SetMobility(EComponentMobility::Movable);
 		S->bRealTimeCapture = true;
-		S->SetIntensity(1.2f);
-		S->SetLowerHemisphereColor(FLinearColor(0.01f, 0.04f, 0.05f));
+		S->Intensity = 1.6f;
+		S->LowerHemisphereColor = FLinearColor(0.02f, 0.08f, 0.09f);
 		S->bLowerHemisphereIsBlack = false;
+	}
+	Sky->FinishSpawning(FTransform::Identity);
+	if (USkyLightComponent* S = Sky->GetLightComponent())
+	{
+		S->MarkRenderStateDirty();
 		S->RecaptureSky();
+	}
+
+	// Water scatters light sideways and up as well as down, so nothing in it is truly black. A soft light from
+	// the open sea, casting no shadow, lifts the shaded sides of rock, the inside of the arch and the wreck.
+	ADirectionalLight* Fill = World->SpawnActor<ADirectionalLight>(FVector::ZeroVector, FRotator(12.f, 250.f, 0.f));
+	if (UDirectionalLightComponent* L = Cast<UDirectionalLightComponent>(Fill->GetLightComponent()))
+	{
+		L->SetMobility(EComponentMobility::Movable);
+		L->SetIntensity(1.1f);
+		L->SetLightColor(FLinearColor(0.35f, 0.75f, 0.8f));
+		L->SetCastShadows(false);
+		L->SetVolumetricScatteringIntensity(0.f);
+		L->SetAtmosphereSunLight(false);
+		L->MarkRenderStateDirty();
 	}
 
 	// The water itself: thick enough that the far side of the bay fades out, denser in the deep.

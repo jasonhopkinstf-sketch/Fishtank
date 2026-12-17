@@ -98,6 +98,8 @@ void AFishPawn::HoldAt(const FVector& Location, const FRotator& View)
 	Arm->bEnableCameraLag = false;
 	Arm->bEnableCameraRotationLag = false;
 	Movement->StopMovementImmediately();
+	// Face the way the camera looks, as a fish swimming that way would.
+	BodyRot = FRotator(0.f, View.Yaw, 0.f);
 }
 
 void AFishPawn::Tick(float Dt)
