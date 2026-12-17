@@ -312,7 +312,7 @@ namespace SeaShapes
 				// Near the sand the ridged shards stuck out of the floor at an angle. There the rock flares out
 				// into a smooth skirt instead, so each foot settles into the sand like a mound.
 				const float Sink = FMath::Clamp((FloorZ + Thick - Raw.Z) / (1.5f * Thick), 0.f, 1.f);
-				const float Bump = 0.32f * Fbm(Q, 5, Seed) + 0.22f * (1.f - Sink) * (Ridged(Q * 1.6f, 3, Seed + 3) - 0.5f);
+				const float Bump = 0.32f * (1.f - 0.75f * Sink) * Fbm(Q, 5, Seed) + 0.22f * (1.f - Sink) * (Ridged(Q * 1.6f, 3, Seed + 3) - 0.5f);
 				FVector3f Pos = Centre + Out * r * (1.f + Bump);
 				Pos.X += Out.X * r * 0.9f * Sink * Sink;
 				Pos.Y += Out.Y * r * 0.9f * Sink * Sink;
@@ -571,17 +571,24 @@ namespace SeaShapes
 		auto Plate = [&M, Len](const TArray<FVector3f>& Outline, const FLinearColor& Colour, float Thick, float SwayFrom, float SwayTo, float X0, float X1)
 		{
 			// A fan from the first point. Thick: how far apart the two faces are.
+			// Paper-thin fins break into streaks under the renderer's frame smoothing when seen edge-on, so give them
+			// some body: at least 1.2% of the fish's length apart at the root (the outline's first point), tapering
+			// to a third of that at the tips so they don't look like square slabs.
+			const float T = FMath::Max(Thick, Len * 0.012f);
+			float Reach = 1.f;
+			for (const FVector3f& Q : Outline)
+			{
+				Reach = FMath::Max(Reach, (Q - Outline[0]).Size());
+			}
+			auto Half = [&](const FVector3f& Q) { return T * (1.f - 0.67f * FMath::Clamp((Q - Outline[0]).Size() / Reach, 0.f, 1.f)); };
 			for (int32 Face = 0; Face < 2; ++Face)
 			{
-				// Paper-thin fins break into streaks under the renderer's frame smoothing when seen edge-on,
-				// so give them some body: at least 1.2% of the fish's length apart.
-				const float T = FMath::Max(Thick, Len * 0.012f);
-				const float Off = Face == 0 ? -T : T;
+				const float Sign = Face == 0 ? -1.f : 1.f;
 				const int32 Base = M.Num();
 				for (const FVector3f& Q : Outline)
 				{
 					const float k = FMath::Clamp((Q.X - X0) / (X1 - X0), 0.f, 1.f);
-					M.Add(Q + FVector3f(0.f, Off, 0.f), FVector2f(0.f, FMath::Lerp(SwayFrom, SwayTo, k)), Colour);
+					M.Add(Q + FVector3f(0.f, Sign * Half(Q), 0.f), FVector2f(0.f, FMath::Lerp(SwayFrom, SwayTo, k)), Colour);
 				}
 				for (int32 k = 1; k + 1 < Outline.Num(); ++k)
 				{
@@ -598,7 +605,6 @@ namespace SeaShapes
 			// Close the rim between the two faces. Without it, a fin seen edge-on is two paper-thin sheets with
 			// a gap between, which the renderer breaks into streaks. The material is two-sided, so one winding
 			// does. The rim has its own vertices so it doesn't soften the shading of the faces.
-			const float T = FMath::Max(Thick, Len * 0.012f);
 			const int32 N = Outline.Num();
 			for (int32 k = 0; k < N; ++k)
 			{
@@ -606,10 +612,10 @@ namespace SeaShapes
 				const FVector3f& Q1 = Outline[(k + 1) % N];
 				const float k0 = FMath::Clamp((Q0.X - X0) / (X1 - X0), 0.f, 1.f), k1 = FMath::Clamp((Q1.X - X0) / (X1 - X0), 0.f, 1.f);
 				const FVector2f U0(0.f, FMath::Lerp(SwayFrom, SwayTo, k0)), U1(0.f, FMath::Lerp(SwayFrom, SwayTo, k1));
-				const int32 A = M.Add(Q0 + FVector3f(0.f, -T, 0.f), U0, Colour);
-				const int32 B = M.Add(Q1 + FVector3f(0.f, -T, 0.f), U1, Colour);
-				const int32 C = M.Add(Q1 + FVector3f(0.f, T, 0.f), U1, Colour);
-				const int32 D = M.Add(Q0 + FVector3f(0.f, T, 0.f), U0, Colour);
+				const int32 A = M.Add(Q0 + FVector3f(0.f, -Half(Q0), 0.f), U0, Colour);
+				const int32 B = M.Add(Q1 + FVector3f(0.f, -Half(Q1), 0.f), U1, Colour);
+				const int32 C = M.Add(Q1 + FVector3f(0.f, Half(Q1), 0.f), U1, Colour);
+				const int32 D = M.Add(Q0 + FVector3f(0.f, Half(Q0), 0.f), U0, Colour);
 				M.Quad(A, B, C, D);
 			}
 		};

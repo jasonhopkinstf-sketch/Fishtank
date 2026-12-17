@@ -32,7 +32,7 @@
       "back": [0.45, 0.6, 0.72], "belly": [0.92, 0.94, 0.96], "marks": [0.85, 0.9, 0.95], "fins": [0.8, 0.85, 0.9],
       "pattern": "stripe", "speed": 1.0, "schooling": 1.2, "role": "prey", "wiggle": 16 },
     { "id": "reef_snapper", "name": "Reef snapper", "length": 0.5, "height": 0.36, "width": 0.13, "tail": 0.28, "fin": 0.13,
-      "back": [0.86, 0.45, 0.5], "belly": [0.98, 0.86, 0.84], "marks": [0.35, 0.62, 1.0], "fins": [0.95, 0.55, 0.55],
+      "back": [0.8, 0.2, 0.3], "belly": [0.96, 0.62, 0.52], "marks": [0.2, 0.5, 1.0], "fins": [0.92, 0.32, 0.28],
       "pattern": "spots", "speed": 0.8, "schooling": 0.3, "role": "prey", "wiggle": 8 },
     { "id": "violet_wrasse", "name": "Violet wrasse", "length": 0.3, "height": 0.27, "width": 0.11, "tail": 0.22, "fin": 0.08, "finStart": 0.25, "finLength": 0.6, "snout": 0.6,
       "back": [0.48, 0.3, 0.78], "belly": [0.7, 0.6, 0.9], "marks": [0.6, 0.95, 0.35], "fins": [0.35, 0.8, 0.75],

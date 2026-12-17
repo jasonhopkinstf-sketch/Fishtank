@@ -14,9 +14,15 @@ Controls: mouse to look, **W A S D** to swim, **Space** up, **C** or **Ctrl** do
 
 If something fails, the window opens the log; copy all of it and send it to Claude.
 
+## Play without Unreal
+
+Each release on GitHub has `Fishtank-windows-<version>.zip`, which Maijel's Fishtank project offers as Download for Windows. Unzip it anywhere and double-click `Fishtank\Fishtank.exe`. It needs a graphics card that runs DirectX 12.
+
 ## Make a standalone game
 
 Double-click `game\package.cmd`. The game lands in `game\Packaged\Windows\Fishtank.exe`. If Inno Setup is installed, it also makes `game\Packaged\Fishtank-Setup-<version>.exe`.
+
+For a release, run `game\Tools\build-unattended.ps1` then `game\Tools\package-unattended.ps1`, which makes `game\Packaged\Fishtank-windows-<version>.zip` and attach that file to the release for the version.
 
 ## Change the sea
 
