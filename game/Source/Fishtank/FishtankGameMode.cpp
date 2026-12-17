@@ -17,6 +17,7 @@
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformMisc.h"
+#include "Misc/App.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Misc/CommandLine.h"
@@ -45,6 +46,16 @@ void AFishtankGameMode::InitGame(const FString& MapName, const FString& Options,
 	}
 
 	FParse::Value(FCommandLine::Get(), TEXT("FTShot="), ShotPath);
+	FString OffList;
+	if (FParse::Value(FCommandLine::Get(), TEXT("FTOff="), OffList, false))
+	{
+		TArray<FString> Parts;
+		OffList.ToLower().ParseIntoArray(Parts, TEXT(","));
+		for (const FString& Part : Parts)
+		{
+			Off.Add(Part.TrimStartAndEnd());
+		}
+	}
 	FString Cam;
 	if (FParse::Value(FCommandLine::Get(), TEXT("FTCam="), Cam, false))
 	{
@@ -129,8 +140,11 @@ void AFishtankGameMode::SpawnWater()
 		// Water scatters sunlight, so shadows under the sea are soft-edged: a wide light source gives the
 		// virtual shadow maps a broad penumbra instead of hard, stepped edges on the sand.
 		L->LightSourceAngle = 4.f;
-		L->SetLightFunctionMaterial(SeaMeshAsset::LoadMaterial(TEXT("M_SeaCaustics")));
-		L->SetLightFunctionScale(FVector(700.f, 700.f, 700.f));
+		if (!IsOff(TEXT("caustics")))
+		{
+			L->SetLightFunctionMaterial(SeaMeshAsset::LoadMaterial(TEXT("M_SeaCaustics")));
+			L->SetLightFunctionScale(FVector(700.f, 700.f, 700.f));
+		}
 		L->MarkRenderStateDirty();
 	}
 
@@ -148,6 +162,7 @@ void AFishtankGameMode::SpawnWater()
 		DomeActor->GetStaticMeshComponent()->SetMaterial(0, SeaMeshAsset::LoadMaterial(TEXT("M_SeaDome")));
 		DomeActor->GetStaticMeshComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		DomeActor->GetStaticMeshComponent()->SetCastShadow(false);
+		DomeActor->GetStaticMeshComponent()->SetVisibility(!IsOff(TEXT("dome")));
 	}
 	// The sky light is set up before it is spawned: real-time capture switched on after a light exists can be
 	// missed by the renderer, and then shaded rock gets no light from the water at all and shows black.
@@ -179,6 +194,7 @@ void AFishtankGameMode::SpawnWater()
 		L->SetCastShadows(false);
 		L->SetVolumetricScatteringIntensity(0.f);
 		L->SetAtmosphereSunLight(false);
+		L->SetVisibility(!IsOff(TEXT("fill")));
 		L->MarkRenderStateDirty();
 		FillLight = L;
 	}
@@ -193,11 +209,12 @@ void AFishtankGameMode::SpawnWater()
 		F->SetFogInscatteringColor(FLinearColor(0.03f, 0.16f, 0.2f));
 		F->SetFogMaxOpacity(1.f);
 		F->SetStartDistance(0.f);
-		F->SetVolumetricFog(true);
+		F->SetVolumetricFog(!IsOff(TEXT("volfog")));
 		F->SetVolumetricFogScatteringDistribution(0.65f);
 		F->SetVolumetricFogAlbedo(FColor(140, 220, 230));
 		F->SetVolumetricFogExtinctionScale(1.4f * Density);
 		F->SetVolumetricFogDistance(6000.f);
+		F->SetVisibility(!IsOff(TEXT("fog")));
 	}
 
 	// The surface seen from below.
@@ -208,6 +225,7 @@ void AFishtankGameMode::SpawnWater()
 		Surface->GetStaticMeshComponent()->SetMaterial(0, SeaMeshAsset::LoadMaterial(TEXT("M_SeaSurface")));
 		Surface->GetStaticMeshComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		Surface->GetStaticMeshComponent()->SetCastShadow(false);
+		Surface->GetStaticMeshComponent()->SetVisibility(!IsOff(TEXT("surface")));
 	}
 
 	// The camera's look: exposure held in a band so the deep reads as deep, colour a touch rich.
@@ -241,6 +259,25 @@ void AFishtankGameMode::SpawnWater()
 	P.SceneFringeIntensity = 0.6f;
 	P.bOverride_LumenSceneLightingQuality = true;
 	P.LumenSceneLightingQuality = 1.5f;
+
+	// 0.1.9 test switches (see -FTOff in the header).
+	if (IsOff(TEXT("lumen")))
+	{
+		P.bOverride_DynamicGlobalIlluminationMethod = true;
+		P.DynamicGlobalIlluminationMethod = EDynamicGlobalIlluminationMethod::None;
+		P.bOverride_ReflectionMethod = true;
+		P.ReflectionMethod = EReflectionMethod::None;
+	}
+	if (IsOff(TEXT("fixedexposure")))
+	{
+		// "Off" here means auto exposure is off: exposure is held at one level, so both runs are measured alike.
+		P.AutoExposureMinBrightness = 1.f;
+		P.AutoExposureMaxBrightness = 1.f;
+	}
+	if (IsOff(TEXT("post")))
+	{
+		Post->bEnabled = false;
+	}
 }
 
 void AFishtankGameMode::SetDepthLight()
@@ -259,7 +296,7 @@ void AFishtankGameMode::SetDepthLight()
 	}
 	if (SkyLight)
 	{
-		SkyLight->SetIntensity(0.5f + 1.1f * F);
+		SkyLight->SetIntensity(IsOff(TEXT("sky")) ? 0.f : 0.5f + 1.1f * F);
 	}
 	if (WaterFog)
 	{
@@ -327,8 +364,10 @@ void AFishtankGameMode::WriteSettingsNote() const
 		TEXT("r.DefaultFeature.AutoExposure"), TEXT("r.DefaultFeature.AutoExposure.ExtendDefaultLuminanceRange"),
 		TEXT("r.Tonemapper.Quality"), TEXT("r.HDR.EnableHDROutput"), TEXT("r.SkyLight.RealTimeReflectionCapture"),
 		TEXT("r.AntiAliasingMethod"), TEXT("r.MotionBlurQuality"), TEXT("r.SceneColorFringeQuality"), TEXT("r.BloomQuality"),
+		TEXT("r.Lumen.HardwareRayTracing"), TEXT("r.RayTracing"), TEXT("r.Substrate"), TEXT("r.LightFunctionQuality"),
+		TEXT("r.VolumetricFog.LightFunction"), TEXT("r.SkyLight.RealTimeReflectionCapture.TimeSlice"), TEXT("r.Lumen.ScreenProbeGather"),
 	};
-	FString Note = FString::Printf(TEXT("build=%s editor=%d\n"),
+	FString Note = FString::Printf(TEXT("build=%s editor=%d rhi=%s featurelevel=%d off=%s\n"),
 #if UE_BUILD_SHIPPING
 		TEXT("Shipping"),
 #elif UE_BUILD_DEVELOPMENT
@@ -336,7 +375,7 @@ void AFishtankGameMode::WriteSettingsNote() const
 #else
 		TEXT("Other"),
 #endif
-		GIsEditor ? 1 : 0);
+		GIsEditor ? 1 : 0, *FApp::GetGraphicsRHI(), (int32)GetWorld()->GetFeatureLevel(), *FString::Join(Off.Array(), TEXT("+")));
 	for (const TCHAR* Name : Names)
 	{
 		IConsoleVariable* V = IConsoleManager::Get().FindConsoleVariable(Name);
@@ -350,5 +389,6 @@ void AFishtankGameMode::WriteSettingsNote() const
 	{
 		Note += FString::Printf(TEXT("exposure.bias=%.3f\n"), Post->Settings.AutoExposureBias);
 	}
+	Note += SeaMeshAsset::DescribeMaterialLoads();
 	FFileHelper::SaveStringToFile(Note, *FPaths::ChangeExtension(ShotPath, TEXT("txt")));
 }

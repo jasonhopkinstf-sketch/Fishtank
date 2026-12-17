@@ -39,6 +39,8 @@ Builds on Ernest (17 Dec, Unreal 5.8):
 - 0.1.7: a Windows download. `Tools\package-unattended.ps1` packages a Shipping build and zips it as `Fishtank-windows-<version>.zip` for the GitHub release, which Maijel offers. Also: fins taper to a third of their thickness at the tips, the arch foot loses most of its noise near the sand, and the reef snapper (the fish you are) has deeper colours.
   - 0.1.7 result on Ernest: clean; brightness as 0.1.6. Fins taper, the fish is pink-red, arch feet mostly smooth; top fin still very dark, tail tips break up slightly, boulder shadows still hard. The packaged game looked brighter and milky green (147 to 175 against 139), kept running 20 to 90 s after its window closed, and the zip held a 222 MB debug file.
 - 0.1.8: the zip leaves out debug files; quitting ends the program at once; each screenshot writes its render settings to a .txt beside it, and `Tools\shot-packaged.ps1` takes the same picture from the packaged game, to find why it looks different; fin tips a little thicker.
+  Results on Ernest: zip 398 MB with no debug files, the game ends 1.15 s after Esc. The packaged picture is still a milky green (open water 77,162,152 against 0,121,134 from the editor) with every recorded render setting the same.
+- 0.1.9: `Tools\colour-check.ps1` takes the start view from the editor and from the packaged game with one part of the water's look switched off at a time (`-FTOff=`: fog, volumetric fog, sky light, fill light, caustics, dome, surface, Lumen, post-process; auto exposure held fixed), so the part that differs shows itself. The settings note also gives the graphics RHI, feature level and whether each built material was found.
 
 ## Next: Maijel accounts (0.2)
 

@@ -20,4 +20,6 @@ namespace SeaMeshAsset
 	FISHTANK_API UStaticMesh* LoadBuiltMesh(const FString& Name);
 	/** A material the editor built, or the engine's plain grey one. */
 	FISHTANK_API UMaterialInterface* LoadMaterial(const FString& Name);
+	/** One line per material asked for so far, saying whether it was found. */
+	FISHTANK_API FString DescribeMaterialLoads();
 }
