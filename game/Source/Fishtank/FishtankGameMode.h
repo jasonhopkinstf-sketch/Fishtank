@@ -25,6 +25,11 @@ public:
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 
+	/** The sea's layout, for the map (0.2.0); null if it didn't load. */
+	const FSeaLayout* GetLayout() const { return bLayoutOk ? &Layout : nullptr; }
+	/** True while the game is only taking a screenshot (nothing is drawn over the picture). */
+	bool IsTakingShot() const { return !ShotPath.IsEmpty() && !bShotHud; }
+
 private:
 	void SpawnWater();
 	void DressPlayer(AFishPawn* Pawn);
@@ -50,6 +55,7 @@ private:
 	FVector ShotSpot = FVector::ZeroVector;
 	FRotator ShotView = FRotator::ZeroRotator;
 	bool bShotCam = false;
+	bool bShotHud = false; // -FTHud: keep the controls and map in the screenshot (0.2.0)
 	// 0.1.9: parts of the water's look switched off for a test shot, to find which part looks different once packaged:
 	// -FTOff=fog,volfog,sky,fill,caustics,dome,surface,lumen,post,fixedexposure (any of them, comma-separated).
 	TSet<FString> Off;

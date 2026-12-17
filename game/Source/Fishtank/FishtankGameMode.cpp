@@ -13,6 +13,7 @@
 #include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
 #include "FishPawn.h"
+#include "FishtankHUD.h"
 #include "FishtankSettings.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
@@ -32,6 +33,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogFishtank, Log, All);
 AFishtankGameMode::AFishtankGameMode()
 {
 	DefaultPawnClass = AFishPawn::StaticClass();
+	HUDClass = AFishtankHUD::StaticClass();
 	PrimaryActorTick.bCanEverTick = true;
 }
 
@@ -46,6 +48,7 @@ void AFishtankGameMode::InitGame(const FString& MapName, const FString& Options,
 	}
 
 	FParse::Value(FCommandLine::Get(), TEXT("FTShot="), ShotPath);
+	bShotHud = FParse::Param(FCommandLine::Get(), TEXT("FTHud"));
 	FString OffList;
 	if (FParse::Value(FCommandLine::Get(), TEXT("FTOff="), OffList, false))
 	{
@@ -331,7 +334,7 @@ void AFishtankGameMode::Tick(float Dt)
 	if (ShotStage == 0 && Clock > 8.f)
 	{
 		WriteSettingsNote();
-		FScreenshotRequest::RequestScreenshot(ShotPath, false, false);
+		FScreenshotRequest::RequestScreenshot(ShotPath, bShotHud, false);
 		ShotStage = 1;
 	}
 	else if (ShotStage == 1 && Clock > 11.f)

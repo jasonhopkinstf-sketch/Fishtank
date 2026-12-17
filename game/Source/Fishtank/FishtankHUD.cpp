@@ -1,0 +1,215 @@
+#include "FishtankHUD.h"
+
+#include "Engine/Canvas.h"
+#include "Engine/Engine.h"
+#include "Engine/Font.h"
+#include "Engine/Texture2D.h"
+#include "Engine/World.h"
+#include "FishtankGameMode.h"
+#include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
+#include "InputCoreTypes.h"
+#include "SeaLayout.h"
+
+namespace
+{
+	const FLinearColor Panel(0.f, 0.02f, 0.04f, 0.55f);
+	const FLinearColor Ink(0.9f, 0.97f, 1.f, 1.f);
+	const FLinearColor Soft(0.65f, 0.8f, 0.85f, 1.f);
+
+	const FSeaLayout* LayoutOf(const UWorld* World)
+	{
+		const AFishtankGameMode* Mode = World ? World->GetAuthGameMode<AFishtankGameMode>() : nullptr;
+		return Mode ? Mode->GetLayout() : nullptr;
+	}
+
+	bool TakingShot(const UWorld* World)
+	{
+		const AFishtankGameMode* Mode = World ? World->GetAuthGameMode<AFishtankGameMode>() : nullptr;
+		return Mode && Mode->IsTakingShot();
+	}
+}
+
+AFishtankHUD::AFishtankHUD()
+{
+	PrimaryActorTick.bCanEverTick = true;
+}
+
+void AFishtankHUD::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	if (PlayerOwner)
+	{
+		if (PlayerOwner->WasInputKeyJustPressed(EKeys::H))
+		{
+			bShowControls = !bShowControls;
+		}
+		if (PlayerOwner->WasInputKeyJustPressed(EKeys::M) || PlayerOwner->WasInputKeyJustPressed(EKeys::Tab))
+		{
+			bBigMap = !bBigMap;
+		}
+	}
+}
+
+void AFishtankHUD::DrawHUD()
+{
+	Super::DrawHUD();
+	if (!Canvas || TakingShot(GetWorld()))
+	{
+		return;
+	}
+	// Sized for the screen: everything is laid out for 1080 lines and scaled.
+	const float Scale = FMath::Max(Canvas->ClipY / 1080.f, 0.5f);
+	if (const FSeaLayout* Layout = LayoutOf(GetWorld()))
+	{
+		if (!MapPicture)
+		{
+			MakeMapPicture(*Layout);
+		}
+		if (bBigMap)
+		{
+			const float Size = Canvas->ClipY * 0.8f;
+			DrawMap(*Layout, (Canvas->ClipX - Size) * 0.5f, (Canvas->ClipY - Size) * 0.5f, Size, true);
+		}
+		else
+		{
+			const float Size = 270.f * Scale;
+			DrawMap(*Layout, Canvas->ClipX - Size - 20.f * Scale, 20.f * Scale, Size, false);
+		}
+	}
+	if (bShowControls)
+	{
+		DrawControls(Scale);
+	}
+	else
+	{
+		DrawText(TEXT("H  show controls"), Soft, 20.f * Scale, Canvas->ClipY - 40.f * Scale, GEngine->GetMediumFont(), Scale);
+	}
+}
+
+void AFishtankHUD::MakeMapPicture(const FSeaLayout& Layout)
+{
+	const FBox B = Layout.GetBounds();
+	MapArea = FBox2D(FVector2D(B.Min.X, B.Min.Y), FVector2D(B.Max.X, B.Max.Y));
+	constexpr int32 N = 192;
+	TArray<FColor> Pixels;
+	Pixels.SetNumUninitialized(N * N);
+	const FLinearColor Sand(0.86f, 0.8f, 0.6f), Shallow(0.3f, 0.75f, 0.78f), Deep(0.02f, 0.12f, 0.3f), Rock(0.33f, 0.3f, 0.27f);
+	for (int32 Row = 0; Row < N; ++Row)
+	{
+		for (int32 Col = 0; Col < N; ++Col)
+		{
+			// Out to sea is up the picture, east is to the right.
+			const float X = FMath::Lerp(MapArea.Min.X, MapArea.Max.X, (Col + 0.5f) / N);
+			const float Y = FMath::Lerp(MapArea.Max.Y, MapArea.Min.Y, (Row + 0.5f) / N);
+			const float Bed = Layout.SeabedZ(X, Y), Top = Layout.GroundZ(X, Y);
+			const float Depth = FMath::Max(0.f, -Bed / 100.f); // metres
+			FLinearColor C = Depth < 2.f ? FLinearColor::LerpUsingHSV(Sand, Shallow, Depth / 2.f)
+				: FLinearColor::LerpUsingHSV(Shallow, Deep, FMath::Clamp((Depth - 2.f) / 45.f, 0.f, 1.f));
+			if (Bed > 0.f)
+			{
+				C = Sand; // the beach
+			}
+			// Rock standing on the floor shows darker, so reefs and points read as shapes.
+			const float Rise = (Top - Bed) / 100.f;
+			if (Rise > 0.5f)
+			{
+				C = FLinearColor::LerpUsingHSV(C, Rock, FMath::Clamp(Rise / 3.f, 0.35f, 0.8f));
+			}
+			Pixels[Row * N + Col] = C.ToFColor(true);
+		}
+	}
+	MapPicture = UTexture2D::CreateTransient(N, N, PF_B8G8R8A8);
+	if (!MapPicture)
+	{
+		return;
+	}
+	MapPicture->Filter = TF_Bilinear;
+	MapPicture->SRGB = true;
+	FTexture2DMipMap& Mip = MapPicture->GetPlatformData()->Mips[0];
+	void* Data = Mip.BulkData.Lock(LOCK_READ_WRITE);
+	FMemory::Memcpy(Data, Pixels.GetData(), Pixels.Num() * sizeof(FColor));
+	Mip.BulkData.Unlock();
+	MapPicture->UpdateResource();
+}
+
+void AFishtankHUD::DrawMap(const FSeaLayout& Layout, float X, float Y, float Size, bool bLabels)
+{
+	const float Pad = Size * 0.03f;
+	DrawRect(Panel, X - Pad, Y - Pad, Size + 2.f * Pad, Size + 2.f * Pad);
+	if (MapPicture)
+	{
+		DrawTexture(MapPicture, X, Y, Size, Size, 0.f, 0.f, 1.f, 1.f);
+	}
+	const FVector2D Span = MapArea.GetSize();
+	auto ToScreen = [&](const FVector2D& W)
+	{
+		return FVector2D(X + (W.X - MapArea.Min.X) / Span.X * Size, Y + (MapArea.Max.Y - W.Y) / Span.Y * Size);
+	};
+	UFont* Font = bLabels ? GEngine->GetMediumFont() : GEngine->GetSmallFont();
+	const float TextScale = FMath::Max(Size / 600.f, 0.6f);
+	if (bLabels)
+	{
+		for (const FSeaLandmark& L : Layout.GetLandmarks())
+		{
+			const FVector2D P = ToScreen(L.At);
+			float W = 0.f, H = 0.f;
+			GetTextSize(L.Label, W, H, Font, TextScale);
+			DrawText(L.Label, Ink, P.X - W * 0.5f, P.Y - H * 0.5f, Font, TextScale);
+		}
+		DrawText(TEXT("Beach"), Ink, X + Size * 0.5f - 20.f * TextScale, Y + Size - 30.f * TextScale, Font, TextScale);
+		DrawText(TEXT("Open sea"), Ink, X + Size * 0.5f - 35.f * TextScale, Y + 6.f * TextScale, Font, TextScale);
+	}
+
+	// You: an arrow pointing the way you face.
+	const APawn* Me = PlayerOwner ? PlayerOwner->GetPawn() : nullptr;
+	if (Me && PlayerOwner)
+	{
+		const FVector Loc = Me->GetActorLocation();
+		const FVector2D P = ToScreen(FVector2D(Loc.X, Loc.Y));
+		const float Yaw = FMath::DegreesToRadians(PlayerOwner->GetControlRotation().Yaw);
+		const FVector2D F(FMath::Cos(Yaw), -FMath::Sin(Yaw)); // screen: up the picture is +Y in the world
+		const FVector2D Side(-F.Y, F.X);
+		const float Len = FMath::Max(Size * 0.035f, 8.f);
+		const FVector2D Tip = P + F * Len, A = P - F * Len * 0.6f + Side * Len * 0.6f, Bk = P - F * Len * 0.6f - Side * Len * 0.6f;
+		const FLinearColor Arrow(1.f, 0.35f, 0.25f, 1.f);
+		const float T = FMath::Max(Size / 180.f, 2.f);
+		DrawLine(Tip.X, Tip.Y, A.X, A.Y, Arrow, T);
+		DrawLine(A.X, A.Y, Bk.X, Bk.Y, Arrow, T);
+		DrawLine(Bk.X, Bk.Y, Tip.X, Tip.Y, Arrow, T);
+		const FString DepthText = FString::Printf(TEXT("Depth %d m"), FMath::RoundToInt(FMath::Max(0.f, -Loc.Z / 100.f)));
+		DrawText(DepthText, Ink, X, Y + Size + Size * 0.04f, GEngine->GetMediumFont(), TextScale * (bLabels ? 1.f : 1.1f));
+	}
+	if (!bLabels)
+	{
+		DrawText(TEXT("M  big map"), Soft, X + Size * 0.55f, Y + Size + Size * 0.04f, GEngine->GetSmallFont(), TextScale * 1.1f);
+	}
+}
+
+void AFishtankHUD::DrawControls(float Scale)
+{
+	static const TCHAR* Lines[] = {
+		TEXT("Turn:  arrow keys,  or Q and E,  or mouse / touchpad"),
+		TEXT("Swim:  W forward,  S back,  A and D sideways"),
+		TEXT("Up and down:  Space up,  C or Ctrl down"),
+		TEXT("Faster:  hold Shift"),
+		TEXT("Map:  M        Hide this:  H        Quit:  Esc"),
+	};
+	UFont* Font = GEngine->GetMediumFont();
+	const int32 Count = static_cast<int32>(UE_ARRAY_COUNT(Lines));
+	const float Line = 26.f * Scale;
+	const float X = 20.f * Scale;
+	const float Y = Canvas->ClipY - 20.f * Scale - Line * Count;
+	float W = 0.f;
+	for (const TCHAR* L : Lines)
+	{
+		float Lw = 0.f, Lh = 0.f;
+		GetTextSize(L, Lw, Lh, Font, Scale);
+		W = FMath::Max(W, Lw);
+	}
+	DrawRect(Panel, X - 10.f * Scale, Y - 8.f * Scale, W + 20.f * Scale, Line * Count + 12.f * Scale);
+	for (int32 i = 0; i < Count; ++i)
+	{
+		DrawText(Lines[i], i == 0 ? Ink : Soft, X, Y + i * Line, Font, Scale);
+	}
+}

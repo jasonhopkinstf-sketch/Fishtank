@@ -41,6 +41,7 @@ Builds on Ernest (17 Dec, Unreal 5.8):
 - 0.1.8: the zip leaves out debug files; quitting ends the program at once; each screenshot writes its render settings to a .txt beside it, and `Tools\shot-packaged.ps1` takes the same picture from the packaged game, to find why it looks different; fin tips a little thicker.
   Results on Ernest: zip 398 MB with no debug files, the game ends 1.15 s after Esc. The packaged picture is still a milky green (open water 77,162,152 against 0,121,134 from the editor) with every recorded render setting the same.
 - 0.1.9: `Tools\colour-check.ps1` takes the start view from the editor and from the packaged game with one part of the water's look switched off at a time (`-FTOff=`: fog, volumetric fog, sky light, fill light, caustics, dome, surface, Lumen, post-process; auto exposure held fixed), so the part that differs shows itself. The settings note also gives the graphics RHI, feature level and whether each built material was found.
+- 0.2.0: playable without a mouse. Arrow keys or Q and E turn, Up and Down arrows look up and down, and the game takes the mouse or touchpad at launch. On screen: the controls in the bottom-left (H hides them), a map of the cove in the top-right with you as an arrow and your depth (M or Tab makes it big, with place names from the `label` fields in sea.json). `Tools\shot.ps1 -Hud` keeps these in a screenshot. Next: touch controls for the phone version.
 
 ## Next: Maijel accounts (0.2)
 

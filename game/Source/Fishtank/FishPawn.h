@@ -13,8 +13,8 @@ class UStaticMesh;
 class UMaterialInterface;
 
 /**
- * The player: a fish. Mouse turns, W and S swim forward and back, A and D sideways, Space up, C or Ctrl down,
- * Shift for a burst of speed. Escape leaves.
+ * The player: a fish. Mouse or touchpad turns, and so do the arrow keys or Q and E (0.2.0). W and S swim forward
+ * and back, A and D sideways, Space up, C or Ctrl down, Shift for a burst of speed. Escape leaves.
  */
 UCLASS()
 class FISHTANK_API AFishPawn : public APawn

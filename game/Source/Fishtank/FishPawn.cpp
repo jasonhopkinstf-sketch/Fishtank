@@ -9,6 +9,7 @@
 #include "GameFramework/SpringArmComponent.h"
 #include "FishtankSettings.h"
 #include "InputCoreTypes.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Kismet/KismetSystemLibrary.h"
 
 AFishPawn::AFishPawn()
@@ -65,6 +66,12 @@ void AFishPawn::BeginPlay()
 	{
 		PC->SetInputMode(FInputModeGameOnly());
 		PC->bShowMouseCursor = false;
+		// 0.2.0: take the keyboard and the mouse or touchpad as soon as the game starts, so turning works without
+		// first clicking into the window.
+		if (FSlateApplication::IsInitialized())
+		{
+			FSlateApplication::Get().SetAllUserFocusToGameViewport();
+		}
 	}
 }
 
@@ -120,10 +127,15 @@ void AFishPawn::Tick(float Dt)
 		PC->GetInputMouseDelta(Dx, Dy);
 		Dx *= S->MouseSensitivity;
 		Dy *= S->MouseSensitivity * (S->bInvertMouseY ? -1.f : 1.f);
-		Turn = Dx;
+		// 0.2.0: turning from the keyboard too, for a laptop with no mouse. Left/Right arrows or Q/E turn,
+		// Up/Down arrows look up and down. Degrees per second.
+		const float KeyYaw = ((PC->IsInputKeyDown(EKeys::Right) || PC->IsInputKeyDown(EKeys::E)) ? 1.f : 0.f)
+			- ((PC->IsInputKeyDown(EKeys::Left) || PC->IsInputKeyDown(EKeys::Q)) ? 1.f : 0.f);
+		const float KeyPitch = (PC->IsInputKeyDown(EKeys::Up) ? 1.f : 0.f) - (PC->IsInputKeyDown(EKeys::Down) ? 1.f : 0.f);
+		Turn = Dx + KeyYaw * 4.f;
 		FRotator View = PC->GetControlRotation();
-		View.Yaw += Dx * 1.2f;
-		View.Pitch = FMath::ClampAngle(View.Pitch + Dy * 1.2f, -80.f, 80.f);
+		View.Yaw += Dx * 1.2f + KeyYaw * 100.f * Dt;
+		View.Pitch = FMath::ClampAngle(View.Pitch + Dy * 1.2f + KeyPitch * 60.f * Dt, -80.f, 80.f);
 		View.Roll = 0.f;
 		PC->SetControlRotation(View);
 
