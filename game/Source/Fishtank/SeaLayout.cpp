@@ -926,8 +926,27 @@ TArray<FSeaPiece> FSeaLayout::BuildPieces(bool bWithGeometry) const
 					Thing = SeaShapes::Crustacean(S, bCrab, Col, Seed * 1000 + i);
 				}
 				float Up = 1.f;
+				const float Here = Stand(Pts[i].X, Pts[i].Y, Up);
+				// On rock or the wreck, only where there is something to stand on all round: a spot on a thin beam
+				// or the very edge of a rock has a drop close by, and whatever stood there would hang over it, so it
+				// is skipped. The sea floor itself, steep as the drop-off is, always counts as firm.
+				bool bFirm = Here <= SeabedZ(Pts[i].X, Pts[i].Y) + 10.f;
+				for (int32 k = 0; k < 4 && !bFirm; ++k)
+				{
+					const float A = PI * 0.5f * k + 0.4f;
+					float NearUp = 1.f;
+					if (Stand(Pts[i].X + FMath::Cos(A) * S * 0.3f, Pts[i].Y + FMath::Sin(A) * S * 0.3f, NearUp) < Here - S * 0.35f)
+					{
+						break;
+					}
+					bFirm = k == 3;
+				}
+				if (!bFirm)
+				{
+					continue;
+				}
 				// Sunk a little into the surface, more on a slope, so no edge of it hangs in the water.
-				const float Z = Stand(Pts[i].X, Pts[i].Y, Up) - S * (0.08f + 0.25f * (1.f - Up));
+				const float Z = Here - S * (0.08f + 0.25f * (1.f - Up));
 				Thing.Transform(FTransform3f(FRotator3f(0.f, 360.f * SeaNoise::Rand(i + 90, Seed), 0.f), FVector3f(Pts[i].X, Pts[i].Y, Z)));
 				Piece.Mesh.Append(Thing);
 			}

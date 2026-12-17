@@ -1,5 +1,6 @@
 #include "FishtankGameMode.h"
 
+#include "Camera/PlayerCameraManager.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Components/SkyLightComponent.h"
@@ -156,6 +157,7 @@ void AFishtankGameMode::SpawnWater()
 	Sky->FinishSpawning(FTransform::Identity);
 	if (USkyLightComponent* S = Sky->GetLightComponent())
 	{
+		SkyLight = S;
 		S->MarkRenderStateDirty();
 		S->RecaptureSky();
 	}
@@ -172,12 +174,14 @@ void AFishtankGameMode::SpawnWater()
 		L->SetVolumetricScatteringIntensity(0.f);
 		L->SetAtmosphereSunLight(false);
 		L->MarkRenderStateDirty();
+		FillLight = L;
 	}
 
 	// The water itself: thick enough that the far side of the bay fades out, denser in the deep.
 	AExponentialHeightFog* Fog = World->SpawnActor<AExponentialHeightFog>(FVector(0.f, 0.f, 0.f), FRotator::ZeroRotator);
 	if (UExponentialHeightFogComponent* F = Fog->GetComponent())
 	{
+		WaterFog = F;
 		F->SetFogDensity(0.9f * Density);
 		F->SetFogHeightFalloff(0.03f);
 		F->SetFogInscatteringColor(FLinearColor(0.03f, 0.16f, 0.2f));
@@ -228,9 +232,34 @@ void AFishtankGameMode::SpawnWater()
 	P.LumenSceneLightingQuality = 1.5f;
 }
 
+void AFishtankGameMode::SetDepthLight()
+{
+	APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	if (!PC || !PC->PlayerCameraManager)
+	{
+		return;
+	}
+	// About a fifth of the light from the water around is lost for every 5 m down, but never all of it.
+	const float Depth = FMath::Max(0.f, -PC->PlayerCameraManager->GetCameraLocation().Z / 100.f);
+	const float F = FMath::Clamp(FMath::Exp(-Depth / 22.f), 0.15f, 1.f);
+	if (FillLight)
+	{
+		FillLight->SetIntensity(1.1f * F);
+	}
+	if (SkyLight)
+	{
+		SkyLight->SetIntensity(0.5f + 1.1f * F);
+	}
+	if (WaterFog)
+	{
+		WaterFog->SetFogInscatteringColor(FLinearColor(0.03f, 0.16f, 0.2f) * (0.3f + 0.7f * F));
+	}
+}
+
 void AFishtankGameMode::Tick(float Dt)
 {
 	Super::Tick(Dt);
+	SetDepthLight();
 	if (ShotPath.IsEmpty())
 	{
 		return;

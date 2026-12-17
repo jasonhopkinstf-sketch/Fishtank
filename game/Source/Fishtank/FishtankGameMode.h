@@ -6,6 +6,9 @@
 #include "FishtankGameMode.generated.h"
 
 class AFishPawn;
+class UDirectionalLightComponent;
+class UExponentialHeightFogComponent;
+class USkyLightComponent;
 
 /** Sets up the sea: reads the layout, places the world, the fish, the light and the water. */
 UCLASS()
@@ -23,6 +26,15 @@ public:
 private:
 	void SpawnWater();
 	void DressPlayer(AFishPawn* Pawn);
+	/** Light from the water around dims with depth: set from how deep the camera is. */
+	void SetDepthLight();
+
+	UPROPERTY()
+	TObjectPtr<USkyLightComponent> SkyLight;
+	UPROPERTY()
+	TObjectPtr<UDirectionalLightComponent> FillLight;
+	UPROPERTY()
+	TObjectPtr<UExponentialHeightFogComponent> WaterFog;
 
 	FSeaLayout Layout;
 	bool bLayoutOk = false;

@@ -7,10 +7,10 @@ $spots = [ordered]@{
     start   = @('0,-60,-3', 90, -5)       # where a swimmer starts: sand shallows, looking out to sea
     kelp    = @('-64,-30,-8', 180, -5)    # the western kelp line in the lagoon
     lagoon  = @('-45,-12,-11', 90, -5)    # the small arch in the lagoon
-    cave    = @('71,-55,-6.5', 90, -8)    # the mouth of the swim-through at the east point
+    cave    = @('71,-55,-5', 90, -8)      # the mouth of the swim-through at the east point
     arch    = @('28,41,-12', 90, -5)      # the arch outside the reef
-    wreck   = @('-30,57,-21', 90, -10)    # the scow on the outer slope
-    dropoff = @('0,85,-26', 90, -25)      # over the edge of the drop-off, where the sharks are
+    wreck   = @('-30,57,-16', 90, -12)    # the scow on the outer slope
+    dropoff = @('0,116,-40', 270, 8)      # out past the drop-off, looking back up the wall where the sharks are
 }
 $failed = 0
 foreach ($name in $spots.Keys) {
