@@ -24,11 +24,14 @@ $version = ((Select-String -Path 'Config\DefaultGame.ini' -Pattern '^ProjectVers
 $out = Join-Path $game 'Packaged'
 if (Test-Path "$out\Windows") { Remove-Item -Recurse -Force "$out\Windows" }
 
-cmd /c "`"$Engine\Engine\Build\BatchFiles\RunUAT.bat`" BuildCookRun -project=`"$game\Fishtank.uproject`" -platform=Win64 -clientconfig=Shipping -build -cook -stage -pak -prereqs -archive -archivedirectory=`"$out`" -nop4 -utf8output -unattended > package-log.txt 2>&1"
+cmd /c "`"$Engine\Engine\Build\BatchFiles\RunUAT.bat`" BuildCookRun -project=`"$game\Fishtank.uproject`" -platform=Win64 -clientconfig=Shipping -build -cook -stage -pak -prereqs -nodebuginfo -archive -archivedirectory=`"$out`" -nop4 -utf8output -unattended > package-log.txt 2>&1"
 $uat = $LASTEXITCODE
 "package exit=$uat"
 Select-String -Path package-log.txt -Pattern 'Error:|error C|BUILD SUCCESSFUL|BUILD FAILED|AutomationTool exiting' | Select-Object -Last 30 | ForEach-Object { $_.Line }
 if ($uat -ne 0 -or -not (Test-Path "$out\Windows\Fishtank.exe")) { 'No packaged game.'; exit 1 }
+
+# Players don't need debug files, and they can hold folder paths from this PC (0.1.8).
+Get-ChildItem "$out\Windows" -Recurse -File -Include *.pdb, *.debug -ErrorAction SilentlyContinue | Remove-Item -Force
 
 # Nothing secret goes in the zip: the package holds the game, its content and the engine's runtime only. Check anyway.
 $suspect = Get-ChildItem "$out\Windows" -Recurse -File -Include *.env, *.pem, *.key, *.pfx, credentials*, *token* -ErrorAction SilentlyContinue

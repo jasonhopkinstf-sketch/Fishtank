@@ -580,7 +580,7 @@ namespace SeaShapes
 			{
 				Reach = FMath::Max(Reach, (Q - Outline[0]).Size());
 			}
-			auto Half = [&](const FVector3f& Q) { return T * (1.f - 0.67f * FMath::Clamp((Q - Outline[0]).Size() / Reach, 0.f, 1.f)); };
+			auto Half = [&](const FVector3f& Q) { return T * (1.f - 0.55f * FMath::Clamp((Q - Outline[0]).Size() / Reach, 0.f, 1.f)); };
 			for (int32 Face = 0; Face < 2; ++Face)
 			{
 				const float Sign = Face == 0 ? -1.f : 1.f;

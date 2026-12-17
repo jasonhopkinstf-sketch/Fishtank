@@ -12,6 +12,8 @@ game/*.code-workspace
 game/build-log.txt
 game/package-log.txt
 game/assets-log.txt
+# Log files the packaging writes
+game/Build/
 # Made on Ernest by game\Tools\build-assets.cmd (materials and the sea's meshes), not kept in git
 game/Content/Fishtank/Generated/
 # Never commit keys or tokens
