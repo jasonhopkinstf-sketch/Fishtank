@@ -595,6 +595,23 @@ namespace SeaShapes
 					}
 				}
 			}
+			// Close the rim between the two faces. Without it, a fin seen edge-on is two paper-thin sheets with
+			// a gap between, which the renderer breaks into streaks. The material is two-sided, so one winding
+			// does. The rim has its own vertices so it doesn't soften the shading of the faces.
+			const float T = FMath::Max(Thick, Len * 0.012f);
+			const int32 N = Outline.Num();
+			for (int32 k = 0; k < N; ++k)
+			{
+				const FVector3f& Q0 = Outline[k];
+				const FVector3f& Q1 = Outline[(k + 1) % N];
+				const float k0 = FMath::Clamp((Q0.X - X0) / (X1 - X0), 0.f, 1.f), k1 = FMath::Clamp((Q1.X - X0) / (X1 - X0), 0.f, 1.f);
+				const FVector2f U0(0.f, FMath::Lerp(SwayFrom, SwayTo, k0)), U1(0.f, FMath::Lerp(SwayFrom, SwayTo, k1));
+				const int32 A = M.Add(Q0 + FVector3f(0.f, -T, 0.f), U0, Colour);
+				const int32 B = M.Add(Q1 + FVector3f(0.f, -T, 0.f), U1, Colour);
+				const int32 C = M.Add(Q1 + FVector3f(0.f, T, 0.f), U1, Colour);
+				const int32 D = M.Add(Q0 + FVector3f(0.f, T, 0.f), U0, Colour);
+				M.Quad(A, B, C, D);
+			}
 		};
 		const float TailLen = Len * L.Tail;
 		const float TailEnd = TailRoot.X - TailLen * 0.9f;
