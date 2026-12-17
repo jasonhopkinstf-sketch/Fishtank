@@ -2,7 +2,8 @@
 #   Tools\shot.ps1 -Out shots\reef.png -At "0,-60,-3" -Yaw 90 -Pitch -5
 # Positions are in metres as in sea.json (x across the bay, y out to sea, z up from the surface).
 # The game holds still, takes the picture after 8 seconds and closes itself.
-param([string]$Out = 'shots\cove.png', [string]$At = '0,-60,-3', [double]$Yaw = 90, [double]$Pitch = -5, [string]$Engine = '')
+# -Off fog,sky (0.1.9) switches parts of the water's look off for a test shot; see Tools\colour-check.ps1.
+param([string]$Out = 'shots\cove.png', [string]$At = '0,-60,-3', [double]$Yaw = 90, [double]$Pitch = -5, [string]$Engine = '', [string]$Off = '')
 $game = Split-Path -Parent $PSScriptRoot
 Set-Location $game
 if (-not $Engine) {
@@ -14,5 +15,5 @@ if (-not $Engine) {
 }
 $outPath = [System.IO.Path]::GetFullPath((Join-Path $game $Out))
 New-Item -ItemType Directory -Force -Path (Split-Path $outPath) | Out-Null
-& "$Engine\Engine\Binaries\Win64\UnrealEditor.exe" "$game\Fishtank.uproject" -game -windowed -ResX=1600 -ResY=900 -ForceRes "-FTShot=$outPath" "-FTCam=$At,$Yaw,$Pitch" | Out-Null
+& "$Engine\Engine\Binaries\Win64\UnrealEditor.exe" "$game\Fishtank.uproject" -game -windowed -ResX=1600 -ResY=900 -ForceRes "-FTShot=$outPath" "-FTCam=$At,$Yaw,$Pitch" "-FTOff=$Off" | Out-Null
 if (Test-Path $outPath) { "saved $outPath" } else { 'No screenshot was saved; see game\Saved\Logs\Fishtank.log'; exit 1 }

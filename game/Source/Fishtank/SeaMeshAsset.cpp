@@ -90,9 +90,27 @@ namespace SeaMeshAsset
 		return LoadObject<UStaticMesh>(nullptr, *MeshPath(Name), nullptr, LOAD_NoWarn | LOAD_Quiet);
 	}
 
+	// 0.1.9: which built materials were asked for and whether each was found, for the settings note beside a screenshot.
+	static TMap<FString, bool>& MaterialLoads()
+	{
+		static TMap<FString, bool> Loads;
+		return Loads;
+	}
+
 	UMaterialInterface* LoadMaterial(const FString& Name)
 	{
 		UMaterialInterface* M = LoadObject<UMaterialInterface>(nullptr, *MaterialPath(Name), nullptr, LOAD_NoWarn | LOAD_Quiet);
+		MaterialLoads().Add(Name, M != nullptr);
 		return M ? M : UMaterial::GetDefaultMaterial(MD_Surface);
+	}
+
+	FString DescribeMaterialLoads()
+	{
+		FString Out;
+		for (const TPair<FString, bool>& Load : MaterialLoads())
+		{
+			Out += FString::Printf(TEXT("material.%s=%s\n"), *Load.Key, Load.Value ? TEXT("found") : TEXT("MISSING (plain grey used)"));
+		}
+		return Out;
 	}
 }

@@ -50,6 +50,10 @@ private:
 	FVector ShotSpot = FVector::ZeroVector;
 	FRotator ShotView = FRotator::ZeroRotator;
 	bool bShotCam = false;
+	// 0.1.9: parts of the water's look switched off for a test shot, to find which part looks different once packaged:
+	// -FTOff=fog,volfog,sky,fill,caustics,dome,surface,lumen,post,fixedexposure (any of them, comma-separated).
+	TSet<FString> Off;
+	bool IsOff(const TCHAR* Part) const { return Off.Contains(Part); }
 	float Clock = 0.f;
 	int32 ShotStage = 0;
 };
