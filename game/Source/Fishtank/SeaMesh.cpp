@@ -293,6 +293,8 @@ namespace SeaShapes
 		FSeaMesh M;
 		const int32 U = 72, V = 24;
 		const float R = Hole + Thick;
+		// The layout sets the ring's centre this far above the sand (SeaLayout: Hole * 0.85).
+		const float FloorZ = -0.85f * Hole;
 		const FVector3f Offset(Rand(11, Seed) * 40.f, Rand(12, Seed) * 40.f, Rand(13, Seed) * 40.f);
 		for (int32 u = 0; u <= U; ++u)
 		{
@@ -307,8 +309,13 @@ namespace SeaShapes
 				FVector3f Out = FVector3f(FMath::Cos(a) * FMath::Cos(b), 1.35f * FMath::Sin(b), FMath::Sin(a) * FMath::Cos(b));
 				const FVector3f Raw = Centre + Out * r;
 				const FVector3f Q = Raw / 160.f + Offset;
-				const float Bump = 0.32f * Fbm(Q, 5, Seed) + 0.22f * (Ridged(Q * 1.6f, 3, Seed + 3) - 0.5f);
-				const FVector3f Pos = Centre + Out * r * (1.f + Bump);
+				// Near the sand the ridged shards stuck out of the floor at an angle. There the rock flares out
+				// into a smooth skirt instead, so each foot settles into the sand like a mound.
+				const float Sink = FMath::Clamp((FloorZ + Thick - Raw.Z) / (1.5f * Thick), 0.f, 1.f);
+				const float Bump = 0.32f * Fbm(Q, 5, Seed) + 0.22f * (1.f - Sink) * (Ridged(Q * 1.6f, 3, Seed + 3) - 0.5f);
+				FVector3f Pos = Centre + Out * r * (1.f + Bump);
+				Pos.X += Out.X * r * 0.9f * Sink * Sink;
+				Pos.Y += Out.Y * r * 0.9f * Sink * Sink;
 				M.Add(Pos, FVector2f(Rand(5, Seed), 0.f));
 			}
 		}

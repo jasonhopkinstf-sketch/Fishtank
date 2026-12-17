@@ -33,6 +33,7 @@ Builds on Ernest (17 Dec, Unreal 5.8):
 - Fixes for the fifth build (0.1.4): auto exposure is held down as the camera goes deeper; the sea floor's pattern is smooth 3D noise instead of square cells and sine products; reef and ranger sharks keep closer to home (4 and 3 of them) and a sharks view was added; the drop-off view looks level; kelp stalks are thicker at the base; the fish is less glossy and motion blur is turned down.
 - Fifth build (0.1.4): built cleanly. The wreck's water is deep teal, the checkerboard is gone and two sharks show. But every view came out too dark (the drop-off almost black, the shallows a third darker), because Unreal's default exposure bias is +1 and the override started from 0. The fins still streak edge-on, and the sharks camera sat on the sand.
 - Fixes for the sixth build (0.1.5): exposure starts from Unreal's +1 and drops by under a stop at the bottom of the drop-off; the lights never dim below 30%; fins have some thickness; the sharks view is 3 m higher. Still to look at: blocky rock shadows on the sand and the jagged foot of the arch.
+- Fixes for the seventh build (0.1.6): the sun is treated as a wide light (4 degrees) so shadows on the sand have soft edges, as they do under water; each foot of an arch flares into a smooth skirt where it meets the sand instead of sharp shards.
 
 ## Next: Maijel accounts (0.2)
 

@@ -123,6 +123,9 @@ void AFishtankGameMode::SpawnWater()
 		L->SetVolumetricScatteringIntensity(2.5f);
 		L->bCastVolumetricShadow = true;
 		L->SetDynamicShadowDistanceMovableLight(9000.f);
+		// Water scatters sunlight, so shadows under the sea are soft-edged: a wide light source gives the
+		// virtual shadow maps a broad penumbra instead of hard, stepped edges on the sand.
+		L->LightSourceAngle = 4.f;
 		L->SetLightFunctionMaterial(SeaMeshAsset::LoadMaterial(TEXT("M_SeaCaustics")));
 		L->SetLightFunctionScale(FVector(700.f, 700.f, 700.f));
 		L->MarkRenderStateDirty();
