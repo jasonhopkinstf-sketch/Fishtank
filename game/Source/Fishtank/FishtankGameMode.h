@@ -62,6 +62,8 @@ private:
 	// 0.1.9: parts of the water's look switched off for a test shot, to find which part looks different once packaged:
 	// -FTOff=fog,volfog,sky,fill,caustics,dome,surface,lumen,post,fixedexposure (any of them, comma-separated).
 	TSet<FString> Off;
+	/** 0.2.1 frame-rate tests: console settings from -FTCvars="name=value;name=value", applied at start. */
+	TArray<TPair<FString, FString>> TestCvars;
 	bool IsOff(const TCHAR* Part) const { return Off.Contains(Part); }
 	float Clock = 0.f;
 	int32 ShotStage = 0;

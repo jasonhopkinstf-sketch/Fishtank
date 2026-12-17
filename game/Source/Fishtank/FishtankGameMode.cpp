@@ -64,6 +64,20 @@ void AFishtankGameMode::InitGame(const FString& MapName, const FString& Options,
 			}
 		}
 	}
+	FString CvarList;
+	if (FParse::Value(FCommandLine::Get(), TEXT("FTCvars="), CvarList, false) && !CvarList.StartsWith(TEXT("-")))
+	{
+		TArray<FString> Parts;
+		CvarList.ParseIntoArray(Parts, TEXT(";"));
+		for (const FString& Part : Parts)
+		{
+			FString Name, Value;
+			if (Part.Split(TEXT("="), &Name, &Value))
+			{
+				TestCvars.Emplace(Name.TrimStartAndEnd(), Value.TrimStartAndEnd());
+			}
+		}
+	}
 	FString Cam;
 	if (FParse::Value(FCommandLine::Get(), TEXT("FTCam="), Cam, false))
 	{
@@ -85,10 +99,24 @@ void AFishtankGameMode::StartPlay()
 	{
 		ASeaWorld* Sea = World->SpawnActor<ASeaWorld>();
 		Sea->Build(Layout);
-		Life = World->SpawnActor<ASeaLife>();
-		Life->Build(Layout);
+		if (!IsOff(TEXT("fish")))
+		{
+			Life = World->SpawnActor<ASeaLife>();
+			Life->Build(Layout);
+		}
 	}
 	SpawnWater();
+	for (const TPair<FString, FString>& C : TestCvars)
+	{
+		if (IConsoleVariable* V = IConsoleManager::Get().FindConsoleVariable(*C.Key))
+		{
+			V->Set(*C.Value, ECVF_SetByConsole);
+		}
+		else
+		{
+			UE_LOG(LogFishtank, Warning, TEXT("-FTCvars: no setting called %s"), *C.Key);
+		}
+	}
 	Super::StartPlay();
 }
 
@@ -393,7 +421,7 @@ void AFishtankGameMode::WriteSettingsNote() const
 		TEXT("r.AntiAliasingMethod"), TEXT("r.MotionBlurQuality"), TEXT("r.SceneColorFringeQuality"), TEXT("r.BloomQuality"),
 		TEXT("r.Lumen.HardwareRayTracing"), TEXT("r.RayTracing"), TEXT("r.Substrate"), TEXT("r.LightFunctionQuality"),
 		TEXT("r.VolumetricFog.LightFunction"), TEXT("r.SkyLight.RealTimeReflectionCapture.TimeSlice"), TEXT("r.Lumen.ScreenProbeGather"),
-		TEXT("r.Lumen.TranslucencyVolume.Enable"),
+		TEXT("r.Lumen.TranslucencyVolume.Enable"), TEXT("r.Lumen.ScreenProbeGather.DownsampleFactor"),
 	};
 	FString Note = FString::Printf(TEXT("build=%s editor=%d rhi=%s featurelevel=%d off=%s\n"),
 #if UE_BUILD_SHIPPING
@@ -433,6 +461,11 @@ void AFishtankGameMode::WriteSettingsNote() const
 		}
 		const float Slow = Sorted[FMath::Clamp(FMath::FloorToInt(Sorted.Num() * 0.99f), 0, Sorted.Num() - 1)];
 		Note += FString::Printf(TEXT("fps.avg=%.1f fps.low1pct=%.1f frames=%d\n"), Sorted.Num() / FMath::Max(Sum, 0.001f), 1.f / FMath::Max(Slow, 0.0001f), Sorted.Num());
+	}
+	Note += FString::Printf(TEXT("gpu=%s\n"), *FPlatformMisc::GetPrimaryGPUBrand());
+	for (const TPair<FString, FString>& C : TestCvars)
+	{
+		Note += FString::Printf(TEXT("cvar %s=%s\n"), *C.Key, *C.Value);
 	}
 	Note += SeaMeshAsset::DescribeMaterialLoads();
 	FFileHelper::SaveStringToFile(Note, *FPaths::ChangeExtension(ShotPath, TEXT("txt")));
