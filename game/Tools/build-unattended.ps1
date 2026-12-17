@@ -15,9 +15,13 @@ if (-not $Engine -or -not (Test-Path "$Engine\Engine\Build\BatchFiles\Build.bat"
 "engine=$Engine"
 if (Get-Process UnrealEditor -ErrorAction SilentlyContinue) { 'The Unreal editor is running; not building.'; exit 1 }
 cmd /c "`"$Engine\Engine\Build\BatchFiles\Build.bat`" FishtankEditor Win64 Development -Project=`"$game\Fishtank.uproject`" -WaitMutex > build-log.txt 2>&1"
-"build exit=$LASTEXITCODE"
+$build = $LASTEXITCODE
+"build exit=$build"
 Select-String -Path build-log.txt -Pattern 'error|warning C|Result:|Total execution' | Select-Object -First 60 | ForEach-Object { $_.Line }
-if ($LASTEXITCODE -ne 0) { exit 1 }
+if ($build -ne 0) { exit 1 }
 & "$Engine\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" "$game\Fishtank.uproject" -run=FishtankAssets -unattended -nopause -nosplash -stdout > assets-log.txt 2>&1
-"assets exit=$LASTEXITCODE"
+$assets = $LASTEXITCODE
+"assets exit=$assets"
 Select-String -Path assets-log.txt -Pattern 'Fishtank|Error|error:' | Select-Object -First 40 | ForEach-Object { $_.Line }
+if ($assets -ne 0) { exit 1 }
+exit 0

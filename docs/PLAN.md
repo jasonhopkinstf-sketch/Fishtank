@@ -22,7 +22,7 @@
 
 ### Not yet checked
 
-Nothing has been compiled or run yet. The first build on Ernest will show compile errors, if any, and the first screenshots will show whether the light and colours need tuning.
+First build on Ernest (17 Dec, Unreal 5.8): the game module compiled and linked; the editor tool stopped at its first include because the game module's folder wasn't on its include path (fixed in 0.1.1). The asset build and the first screenshots are still to come; they will show whether the light and colours need tuning.
 
 ## Next: Maijel accounts (0.2)
 
