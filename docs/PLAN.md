@@ -1,0 +1,45 @@
+# Fishtank plan
+
+## Now: the first cove (0.1)
+
+- A 240 x 220 m swimmable area (floor modelled 300 x 255 m) shaped like Matheson Bay, as a made-up warm-water bay.
+- Sand shallows from the beach, rocky points east and west with boulders, weed and urchins.
+- A sandy lagoon 10 to 15 m deep with rock bommies, a small arch and a swim-through tunnel at the foot of the east point.
+- An outer reef across the bay with a channel through it, coral gardens on top (reef tops about 8 m down), crayfish under its edge, and an arch just outside it.
+- Outside the reef: sand sloping to about 30 m, a wrecked wooden scow lying on its side, and a pinnacle rising to 12 m.
+- A drop-off from about 31 m to 50 m, clad in rock, sea fans and sponges, where the larger sharks cruise.
+- 19 original species (about 800 fish): schools of goldlines, silversides, sky darters and teal sweep; reef snapper, wrasse, butterflyfish, grazers, drummers, angelfish, puffers, eels and cleaners; trevally and yellowtail runners that hunt the bait; reef sharks and ranger sharks; spotted rays and stingrays.
+- Fish school, keep to their depths, steer round rock, hunters chase smaller fish in bursts, and prey scatter from hunters and from you.
+- Light: sunlight with moving caustics that fades with depth, light shafts in the water, blue-green fog, marine snow, a surface seen from below.
+
+### Defaults chosen (change any of them)
+
+- Engine: the newest Unreal 5 the Epic launcher installed on the PC (Earthwalk uses 5.8).
+- Windows first, DirectX 12, Lumen and Nanite. Android later, once Lumen on phones is usable.
+- All shapes are made from code and the layout file, so the whole sea is in git as text. An art pass can swap in scanned rock and coral later (Megascans through Fab) without moving anything.
+- Player fish: reef snapper.
+- The sea is warm-water and colourful, inspired by bright reef films, but no character, name or look is taken from any film.
+
+### Not yet checked
+
+Nothing has been compiled or run yet. The first build on Ernest will show compile errors, if any, and the first screenshots will show whether the light and colours need tuning.
+
+## Next: Maijel accounts (0.2)
+
+People with a Maijel account enter the sea like Earthwalk:
+
+1. The game shows a short code and asks you to open Maijel.
+2. In Maijel you approve the code; Maijel's server gives the game a sign-in that only works for Fishtank.
+3. Fishtank shows who is in the sea; other people appear as the fish they chose.
+
+This needs a small Maijel change (a page to approve the code and a function that issues the sign-in) and a small server for who is where. No keys or tokens go in either repository.
+
+## Later: fish with minds of their own
+
+Each fish gets traits (hunger, fear, curiosity, boldness, how social it is) and goals (eat, rest, guard a home, find a mate, explore). Groups form and split; hunters stalk and ambush; prey hide in the reef, the weed and the wreck; cleaners keep stations that bigger fish visit; territories get defended. It isn't a gentle place, but it isn't gory either: a catch is a quick dart and the prey is gone. The sea keeps its numbers up with fish arriving from the open water.
+
+A first step is a simple needs-and-goals brain per fish running on the PC, then letting it grow (memory of places and of the player, groups with leaders), and maybe language-model agents for a few named characters.
+
+## Later: a bigger sea
+
+The cove is the first section of a larger fixed sea. More sections join along the coast and out to deeper water, each its own layout file, with the goal of about 100 kinds of life.

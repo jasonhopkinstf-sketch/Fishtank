@@ -1,0 +1,237 @@
+#include "FishtankGameMode.h"
+
+#include "Components/DirectionalLightComponent.h"
+#include "Components/ExponentialHeightFogComponent.h"
+#include "Components/SkyLightComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/DirectionalLight.h"
+#include "Engine/ExponentialHeightFog.h"
+#include "Engine/PostProcessVolume.h"
+#include "Engine/SkyLight.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
+#include "Engine/World.h"
+#include "FishPawn.h"
+#include "FishtankSettings.h"
+#include "GameFramework/PlayerController.h"
+#include "HAL/PlatformMisc.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+#include "SeaLife.h"
+#include "SeaMeshAsset.h"
+#include "SeaWorld.h"
+#include "UnrealClient.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogFishtank, Log, All);
+
+AFishtankGameMode::AFishtankGameMode()
+{
+	DefaultPawnClass = AFishPawn::StaticClass();
+	PrimaryActorTick.bCanEverTick = true;
+}
+
+void AFishtankGameMode::InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage)
+{
+	Super::InitGame(MapName, Options, ErrorMessage);
+	FString Why;
+	bLayoutOk = Layout.LoadDefault(Why);
+	if (!bLayoutOk)
+	{
+		UE_LOG(LogFishtank, Error, TEXT("%s"), *Why);
+	}
+
+	FParse::Value(FCommandLine::Get(), TEXT("FTShot="), ShotPath);
+	FString Cam;
+	if (FParse::Value(FCommandLine::Get(), TEXT("FTCam="), Cam, false))
+	{
+		TArray<FString> Parts;
+		Cam.ParseIntoArray(Parts, TEXT(","));
+		if (Parts.Num() >= 5)
+		{
+			ShotSpot = FVector(FCString::Atof(*Parts[0]), FCString::Atof(*Parts[1]), FCString::Atof(*Parts[2])) * 100.0;
+			ShotView = FRotator(FCString::Atof(*Parts[4]), FCString::Atof(*Parts[3]), 0.f);
+			bShotCam = true;
+		}
+	}
+}
+
+void AFishtankGameMode::StartPlay()
+{
+	UWorld* World = GetWorld();
+	if (bLayoutOk)
+	{
+		ASeaWorld* Sea = World->SpawnActor<ASeaWorld>();
+		Sea->Build(Layout);
+		ASeaLife* Life = World->SpawnActor<ASeaLife>();
+		Life->Build(Layout);
+	}
+	SpawnWater();
+	Super::StartPlay();
+}
+
+void AFishtankGameMode::RestartPlayer(AController* NewPlayer)
+{
+	const FVector At = bLayoutOk ? Layout.GetStart() : FVector(0, 0, -300);
+	const FRotator Facing(0.f, bLayoutOk ? Layout.GetStartYaw() : 0.f, 0.f);
+	RestartPlayerAtTransform(NewPlayer, FTransform(Facing, At));
+	if (NewPlayer)
+	{
+		NewPlayer->SetControlRotation(Facing);
+		DressPlayer(Cast<AFishPawn>(NewPlayer->GetPawn()));
+	}
+}
+
+void AFishtankGameMode::DressPlayer(AFishPawn* Pawn)
+{
+	if (!Pawn || !bLayoutOk)
+	{
+		return;
+	}
+	Pawn->SetBounds(Layout.GetBounds());
+	const FSeaSpecies* Sp = Layout.FindSpecies(GetDefault<UFishtankSettings>()->Species);
+	if (!Sp && Layout.GetSpecies().Num())
+	{
+		Sp = &Layout.GetSpecies()[0];
+	}
+	if (!Sp)
+	{
+		return;
+	}
+	UMaterialInterface* Mat = SeaMeshAsset::LoadMaterial(TEXT("M_SeaFish"));
+	UStaticMesh* Mesh = SeaMeshAsset::LoadBuiltMesh(TEXT("Fish_") + Sp->Id);
+	if (!Mesh)
+	{
+		Mesh = SeaMeshAsset::MakeTransient(Layout.BuildSpecies(*Sp), Mat, Pawn, false);
+	}
+	Pawn->SetBody(Mesh, Mat, Sp->Body == TEXT("ray") ? Sp->RaySpan : Sp->Look.Length, Sp->Speed, Sp->WiggleRate);
+}
+
+void AFishtankGameMode::SpawnWater()
+{
+	UWorld* World = GetWorld();
+	const float Density = GetDefault<UFishtankSettings>()->WaterDensity;
+
+	// The sun, high and a little to the north, its light rippling through the surface. The light function also
+	// dims it with depth, so the drop-off is dark and the shallows are bright.
+	ADirectionalLight* Sun = World->SpawnActor<ADirectionalLight>(FVector::ZeroVector, FRotator(-62.f, 70.f, 0.f));
+	if (UDirectionalLightComponent* L = Cast<UDirectionalLightComponent>(Sun->GetLightComponent()))
+	{
+		L->SetMobility(EComponentMobility::Movable);
+		L->SetIntensity(9.f);
+		L->SetLightColor(FLinearColor(0.82f, 0.95f, 1.f));
+		L->SetVolumetricScatteringIntensity(2.5f);
+		L->bCastVolumetricShadow = true;
+		L->SetDynamicShadowDistanceMovableLight(9000.f);
+		L->SetLightFunctionMaterial(SeaMeshAsset::LoadMaterial(TEXT("M_SeaCaustics")));
+		L->SetLightFunctionScale(FVector(700.f, 700.f, 700.f));
+		L->MarkRenderStateDirty();
+	}
+
+	// Light from the water all round: a dome above the sea, bright overhead and dark below, that the sky light sees.
+	{
+		FSeaMesh Dome = SeaShapes::Rock(FVector3f(400000.f), 1, 0.f, 3);
+		for (int32 k = 0; k + 2 < Dome.I.Num(); k += 3)
+		{
+			Swap(Dome.I[k + 1], Dome.I[k + 2]); // face inward
+		}
+		Dome.ComputeNormals();
+		AStaticMeshActor* DomeActor = World->SpawnActor<AStaticMeshActor>();
+		DomeActor->GetStaticMeshComponent()->SetMobility(EComponentMobility::Movable);
+		DomeActor->GetStaticMeshComponent()->SetStaticMesh(SeaMeshAsset::MakeTransient(Dome, nullptr, DomeActor, false));
+		DomeActor->GetStaticMeshComponent()->SetMaterial(0, SeaMeshAsset::LoadMaterial(TEXT("M_SeaDome")));
+		DomeActor->GetStaticMeshComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		DomeActor->GetStaticMeshComponent()->SetCastShadow(false);
+	}
+	ASkyLight* Sky = World->SpawnActor<ASkyLight>();
+	if (USkyLightComponent* S = Sky->GetLightComponent())
+	{
+		S->SetMobility(EComponentMobility::Movable);
+		S->bRealTimeCapture = true;
+		S->SetIntensity(1.2f);
+		S->SetLowerHemisphereColor(FLinearColor(0.01f, 0.04f, 0.05f));
+		S->bLowerHemisphereIsBlack = false;
+		S->RecaptureSky();
+	}
+
+	// The water itself: thick enough that the far side of the bay fades out, denser in the deep.
+	AExponentialHeightFog* Fog = World->SpawnActor<AExponentialHeightFog>(FVector(0.f, 0.f, 0.f), FRotator::ZeroRotator);
+	if (UExponentialHeightFogComponent* F = Fog->GetComponent())
+	{
+		F->SetFogDensity(0.9f * Density);
+		F->SetFogHeightFalloff(0.03f);
+		F->SetFogInscatteringColor(FLinearColor(0.03f, 0.16f, 0.2f));
+		F->SetFogMaxOpacity(1.f);
+		F->SetStartDistance(0.f);
+		F->SetVolumetricFog(true);
+		F->SetVolumetricFogScatteringDistribution(0.65f);
+		F->SetVolumetricFogAlbedo(FColor(140, 220, 230));
+		F->SetVolumetricFogExtinctionScale(1.4f * Density);
+		F->SetVolumetricFogDistance(6000.f);
+	}
+
+	// The surface seen from below.
+	{
+		AStaticMeshActor* Surface = World->SpawnActor<AStaticMeshActor>(FVector(0.f, 0.f, 0.f), FRotator::ZeroRotator);
+		Surface->GetStaticMeshComponent()->SetMobility(EComponentMobility::Movable);
+		Surface->GetStaticMeshComponent()->SetStaticMesh(SeaMeshAsset::MakeTransient(SeaShapes::Plane(80000.f, 64), nullptr, Surface, false));
+		Surface->GetStaticMeshComponent()->SetMaterial(0, SeaMeshAsset::LoadMaterial(TEXT("M_SeaSurface")));
+		Surface->GetStaticMeshComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Surface->GetStaticMeshComponent()->SetCastShadow(false);
+	}
+
+	// The camera's look: exposure held in a band so the deep reads as deep, colour a touch rich.
+	APostProcessVolume* Post = World->SpawnActor<APostProcessVolume>();
+	Post->bUnbound = true;
+	FPostProcessSettings& P = Post->Settings;
+	P.bOverride_AutoExposureMethod = true;
+	P.AutoExposureMethod = AEM_Histogram;
+	P.bOverride_AutoExposureMinBrightness = true;
+	P.AutoExposureMinBrightness = -1.f;
+	P.bOverride_AutoExposureMaxBrightness = true;
+	P.AutoExposureMaxBrightness = 4.f;
+	P.bOverride_AutoExposureSpeedUp = true;
+	P.AutoExposureSpeedUp = 1.5f;
+	P.bOverride_AutoExposureSpeedDown = true;
+	P.AutoExposureSpeedDown = 1.f;
+	P.bOverride_BloomIntensity = true;
+	P.BloomIntensity = 0.5f;
+	P.bOverride_VignetteIntensity = true;
+	P.VignetteIntensity = 0.55f;
+	P.bOverride_ColorSaturation = true;
+	P.ColorSaturation = FVector4(1.12f, 1.12f, 1.12f, 1.f);
+	P.bOverride_WhiteTemp = true;
+	P.WhiteTemp = 7200.f;
+	P.bOverride_SceneFringeIntensity = true;
+	P.SceneFringeIntensity = 0.6f;
+	P.bOverride_LumenSceneLightingQuality = true;
+	P.LumenSceneLightingQuality = 1.5f;
+}
+
+void AFishtankGameMode::Tick(float Dt)
+{
+	Super::Tick(Dt);
+	if (ShotPath.IsEmpty())
+	{
+		return;
+	}
+	// Screenshot and leave: let the sea settle and the exposure adapt first.
+	Clock += Dt;
+	APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	if (bShotCam && PC && PC->GetPawn())
+	{
+		if (AFishPawn* Fish = Cast<AFishPawn>(PC->GetPawn()))
+		{
+			Fish->HoldAt(ShotSpot, ShotView);
+		}
+	}
+	if (ShotStage == 0 && Clock > 8.f)
+	{
+		FScreenshotRequest::RequestScreenshot(ShotPath, false, false);
+		ShotStage = 1;
+	}
+	else if (ShotStage == 1 && Clock > 11.f)
+	{
+		ShotStage = 2;
+		FPlatformMisc::RequestExit(false, TEXT("Fishtank screenshot taken"));
+	}
+}
