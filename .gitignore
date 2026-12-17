@@ -1,0 +1,22 @@
+# Unreal build output
+game/Binaries/
+game/Intermediate/
+game/Saved/
+game/DerivedDataCache/
+game/Packaged/
+game/Plugins/*/Binaries/
+game/Plugins/*/Intermediate/
+game/.vs/
+game/*.sln
+game/*.code-workspace
+game/build-log.txt
+game/package-log.txt
+game/assets-log.txt
+# Made on Ernest by game\Tools\build-assets.cmd (materials and the sea's meshes), not kept in git
+game/Content/Fishtank/Generated/
+# Never commit keys or tokens
+.env
+*.pem
+*.key
+# Screenshots from Tools\shot.ps1
+game/shots/
