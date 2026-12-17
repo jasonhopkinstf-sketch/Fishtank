@@ -6,6 +6,7 @@
 #include "FishtankGameMode.generated.h"
 
 class AFishPawn;
+class APostProcessVolume;
 class UDirectionalLightComponent;
 class UExponentialHeightFogComponent;
 class USkyLightComponent;
@@ -35,6 +36,8 @@ private:
 	TObjectPtr<UDirectionalLightComponent> FillLight;
 	UPROPERTY()
 	TObjectPtr<UExponentialHeightFogComponent> WaterFog;
+	UPROPERTY()
+	TObjectPtr<APostProcessVolume> Post;
 
 	FSeaLayout Layout;
 	bool bLayoutOk = false;

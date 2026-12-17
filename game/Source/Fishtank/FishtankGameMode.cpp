@@ -205,9 +205,11 @@ void AFishtankGameMode::SpawnWater()
 	}
 
 	// The camera's look: exposure held in a band so the deep reads as deep, colour a touch rich.
-	APostProcessVolume* Post = World->SpawnActor<APostProcessVolume>();
+	Post = World->SpawnActor<APostProcessVolume>();
 	Post->bUnbound = true;
 	FPostProcessSettings& P = Post->Settings;
+	P.bOverride_AutoExposureBias = true;
+	P.AutoExposureBias = 0.f;
 	P.bOverride_AutoExposureMethod = true;
 	P.AutoExposureMethod = AEM_Histogram;
 	P.bOverride_AutoExposureMinBrightness = true;
@@ -218,6 +220,9 @@ void AFishtankGameMode::SpawnWater()
 	P.AutoExposureSpeedUp = 1.5f;
 	P.bOverride_AutoExposureSpeedDown = true;
 	P.AutoExposureSpeedDown = 1.f;
+	// Little motion blur: a beating tail close to the camera smeared into streaks.
+	P.bOverride_MotionBlurAmount = true;
+	P.MotionBlurAmount = 0.2f;
 	P.bOverride_BloomIntensity = true;
 	P.BloomIntensity = 0.5f;
 	P.bOverride_VignetteIntensity = true;
@@ -253,6 +258,12 @@ void AFishtankGameMode::SetDepthLight()
 	if (WaterFog)
 	{
 		WaterFog->SetFogInscatteringColor(FLinearColor(0.03f, 0.16f, 0.2f) * (0.3f + 0.7f * F));
+	}
+	// Auto exposure would brighten the deep straight back up; hold it down, about one and a half stops at the
+	// bottom of the drop-off, so going deeper looks darker.
+	if (Post)
+	{
+		Post->Settings.AutoExposureBias = -1.8f * (1.f - F);
 	}
 }
 

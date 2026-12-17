@@ -148,16 +148,32 @@ Rough = 0.82 - 0.12 * up;
 return c;
 )");
 
+	// The floor's pattern is smooth 3D value noise: square cells and regular sine products showed as a
+	// checkerboard, worst where the drop-off wall stretches them.
 	const TCHAR* FloorCode = TEXT(R"(
 float3 p = Pos / 100.0;
-float n = frac(sin(dot(floor(p.xy * 3.0), float2(12.9898, 78.233))) * 43758.5453);
-float ripple = 0.5 + 0.5 * sin(p.y * 7.0 + sin(p.x * 1.3) * 2.0);
-float grain = 0.5 + 0.5 * sin(dot(p.xy, float2(37.1, 51.7))) * cos(dot(p.xy, float2(-23.3, 41.9)));
-float3 sand = lerp(float3(0.5, 0.45, 0.33), float3(0.68, 0.62, 0.48), ripple * 0.6 + n * 0.25);
-sand *= 0.9 + 0.1 * grain;
-float a = sin(p.x * 1.7 + sin(p.y * 2.3)) * sin(p.y * 1.9 + sin(p.z * 2.9));
-float3 rock = lerp(float3(0.14, 0.13, 0.12), float3(0.3, 0.27, 0.24), 0.5 + 0.5 * a);
-rock = lerp(rock, float3(0.5, 0.26, 0.4), saturate(Nrm.z) * 0.3);
+float nz[2];
+[unroll] for (int o = 0; o < 2; o++)
+{
+	float3 q = p * (o == 0 ? 0.9 : 3.1) + (o == 0 ? float3(0.0, 0.0, 0.0) : float3(17.3, 5.1, 9.7));
+	float3 i = floor(q);
+	float3 f = frac(q);
+	f = f * f * (3.0 - 2.0 * f);
+	float v = 0.0;
+	[unroll] for (int k = 0; k < 8; k++)
+	{
+		float3 c = float3(k & 1, (k >> 1) & 1, (k >> 2) & 1);
+		float h = frac(sin(dot(i + c, float3(127.1, 311.7, 74.7))) * 43758.5453);
+		float3 w = lerp(1.0 - f, f, c);
+		v += h * w.x * w.y * w.z;
+	}
+	nz[o] = v;
+}
+float n = 0.65 * nz[0] + 0.35 * nz[1];
+float ripple = 0.5 + 0.5 * sin(p.y * 7.0 + sin(p.x * 1.3) * 2.0 + nz[0] * 3.0);
+float3 sand = lerp(float3(0.5, 0.45, 0.33), float3(0.68, 0.62, 0.48), ripple * 0.5 + nz[1] * 0.35);
+float3 rock = lerp(float3(0.13, 0.12, 0.11), float3(0.32, 0.29, 0.25), smoothstep(0.25, 0.75, n));
+rock = lerp(rock, float3(0.5, 0.26, 0.4), saturate(Nrm.z) * 0.3 * smoothstep(0.4, 0.7, nz[1]));
 float s = smoothstep(0.2, 0.8, Sand.r);
 Rough = lerp(0.8, 0.95, s);
 return lerp(rock, sand, s);
@@ -292,7 +308,7 @@ return c;
 		}
 		{
 			// Fish: painted by vertex colour, tails beating by per-fish data (0 beat rate, 1 phase, 2 size of beat).
-			UMaterial* M = PaintedMaterial(TEXT("M_SeaFish"), nullptr, 0.35f);
+			UMaterial* M = PaintedMaterial(TEXT("M_SeaFish"), nullptr, 0.5f);
 			M->bUsedWithInstancedStaticMeshes = true;
 			M->bUsedWithNanite = false;
 			UMaterialExpressionPerInstanceCustomData* Rate = Node<UMaterialExpressionPerInstanceCustomData>(M, -900, 500);
