@@ -1,0 +1,109 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "SeaMesh.h"
+
+/** What a piece of the sea is drawn with. Each kind has its own material. */
+enum class ESeaSurface : uint8 { Floor, Rock, Kelp, Life, Wreck };
+
+/** One piece of the fixed sea: a mesh already in world space (centimetres). */
+struct FSeaPiece
+{
+	FString Name;          // also the name of its mesh asset: SM_<Name>
+	ESeaSurface Surface = ESeaSurface::Rock;
+	bool bCollision = true;
+	FSeaMesh Mesh;
+};
+
+/** A species from the layout: how it looks and how it behaves. */
+struct FSeaSpecies
+{
+	FString Id;
+	FString Name;
+	FString Body = TEXT("fish");   // fish, ray
+	SeaShapes::FFishLook Look;
+	float RaySpan = 120.f;
+	float Speed = 80.f;            // cm/s cruising
+	float Schooling = 1.f;         // 0 alone, 1 tight school
+	FString Role = TEXT("prey");   // prey, hunter, bottom
+	float WiggleRate = 8.f;        // tail beats, radians per second
+};
+
+/** Where a group of one species lives in the sea. */
+struct FSeaGroup
+{
+	FString Species;
+	int32 Count = 10;
+	FVector Home = FVector::ZeroVector;  // cm, world
+	float Radius = 2000.f;               // cm
+	float MinDepth = 100.f, MaxDepth = 3000.f; // cm below the surface
+};
+
+/** A rock as the layout sees it: an ellipsoid (for placing things on it and for fish to steer round). */
+struct FSeaObstacle
+{
+	FVector Centre = FVector::ZeroVector;
+	FVector Radii = FVector(100.f);
+	float Yaw = 0.f; // degrees
+	// For rocks the layout builds: which feature placed it, and how to cut it. Feature < 0: steer round only.
+	int32 Feature = -1;
+	int32 Seed = 0;
+	float Roughness = 0.35f;
+};
+
+/**
+ * The fixed sea, read from Content/Layout/sea.json. The same file always gives the same sea: it is turned into
+ * meshes in the editor (Tools/build-assets.cmd) and the game falls back to building them itself if those are missing.
+ * Distances in the file are metres; everything here is centimetres, with the sea's surface at Z = 0.
+ */
+class FISHTANK_API FSeaLayout
+{
+public:
+	/** Reads the layout. Returns false (and says why) if the file is missing or broken. */
+	bool Load(const FString& JsonPath, FString& OutError);
+	/** Reads Content/Layout/sea.json from the project (or the packaged game). */
+	bool LoadDefault(FString& OutError);
+	static FString DefaultPath();
+
+	/** The sand and rock under the water at X, Y (no rocks on top): Z in cm, negative below the surface. */
+	float SeabedZ(float X, float Y) const;
+	/** The top of whatever is at X, Y: the seabed or a rock on it. */
+	float GroundZ(float X, float Y) const;
+	/**
+	 * Every piece of the sea, built. Takes a few seconds for the whole cove. Without geometry it only names the
+	 * pieces (to find meshes that the editor already built).
+	 */
+	TArray<FSeaPiece> BuildPieces(bool bWithGeometry = true) const;
+	/** Meshes for each species, nose along +X. */
+	FSeaMesh BuildSpecies(const FSeaSpecies& Species) const;
+
+	const TArray<FSeaSpecies>& GetSpecies() const { return Species; }
+	const TArray<FSeaGroup>& GetGroups() const { return Groups; }
+	const TArray<FSeaObstacle>& GetObstacles() const { return Obstacles; }
+	const FSeaSpecies* FindSpecies(const FString& Id) const;
+	/** Where the player starts, and which way they face (yaw, degrees). */
+	FVector GetStart() const { return Start; }
+	float GetStartYaw() const { return StartYaw; }
+	/** The part of the sea the player may swim in (cm). */
+	FBox GetBounds() const { return Bounds; }
+
+private:
+	struct FRidge { FVector2D A, B; float Width = 1000.f, Height = 0.f, Rock = 1.f; };
+	void PlaceRocks();
+	void AddRock(int32 Feature, const FVector2D& At, const FVector& Radii, float Yaw, float Sink, bool bPile, float Lift, int32 Seed, float Roughness);
+	float RidgeLift(float X, float Y, float* OutRockiness = nullptr) const;
+
+	TSharedPtr<class FJsonObject> Root;
+	TArray<TSharedPtr<class FJsonValue>> Features;
+	TArray<FRidge> Ridges;
+	TArray<FVector2D> Profile;          // (y, z) in cm along the bay
+	TArray<FSeaSpecies> Species;
+	TArray<FSeaGroup> Groups;
+	TArray<FSeaObstacle> Obstacles;     // filled by Load, from the rock features
+	FVector Start = FVector(0, -6000, -300);
+	float StartYaw = 90.f;
+	FBox Bounds = FBox(FVector(-12000, -10000, -6000), FVector(12000, 12000, -30));
+	FBox2D FloorBox = FBox2D(FVector2D(-15000, -10000), FVector2D(15000, 15000));
+	float FloorCell = 50.f;
+	int32 FloorTiles = 6;
+};

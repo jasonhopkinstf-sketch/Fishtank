@@ -1,0 +1,1106 @@
+#include "SeaMesh.h"
+
+// ---------------------------------------------------------------------------------------------------------------
+// FSeaMesh
+
+int32 FSeaMesh::Add(const FVector3f& Position, const FVector2f& Uv, const FLinearColor& Colour)
+{
+	P.Add(Position);
+	N.Add(FVector3f::UpVector);
+	UV.Add(Uv);
+	C.Add(Colour);
+	return P.Num() - 1;
+}
+
+void FSeaMesh::Tri(int32 A, int32 B, int32 Cc)
+{
+	I.Add(A);
+	I.Add(B);
+	I.Add(Cc);
+}
+
+void FSeaMesh::Quad(int32 A, int32 B, int32 Cc, int32 D)
+{
+	Tri(A, B, Cc);
+	Tri(A, Cc, D);
+}
+
+void FSeaMesh::ComputeNormals()
+{
+	TArray<FVector3f> Sum;
+	Sum.SetNumZeroed(P.Num());
+	for (int32 k = 0; k + 2 < I.Num(); k += 3)
+	{
+		const FVector3f& A = P[I[k]];
+		const FVector3f& B = P[I[k + 1]];
+		const FVector3f& Cc = P[I[k + 2]];
+		// Not normalised: bigger triangles count for more.
+		const FVector3f Face = FVector3f::CrossProduct(B - A, Cc - A);
+		Sum[I[k]] += Face;
+		Sum[I[k + 1]] += Face;
+		Sum[I[k + 2]] += Face;
+	}
+	for (int32 v = 0; v < P.Num(); ++v)
+	{
+		N[v] = Sum[v].GetSafeNormal(UE_SMALL_NUMBER, FVector3f::UpVector);
+	}
+}
+
+void FSeaMesh::Append(const FSeaMesh& Other)
+{
+	const int32 Base = P.Num();
+	P.Append(Other.P);
+	N.Append(Other.N);
+	UV.Append(Other.UV);
+	C.Append(Other.C);
+	I.Reserve(I.Num() + Other.I.Num());
+	for (int32 Index : Other.I)
+	{
+		I.Add(Base + Index);
+	}
+}
+
+void FSeaMesh::Transform(const FTransform3f& T)
+{
+	for (int32 v = 0; v < P.Num(); ++v)
+	{
+		P[v] = T.TransformPosition(P[v]);
+		N[v] = T.TransformVectorNoScale(N[v]).GetSafeNormal(UE_SMALL_NUMBER, FVector3f::UpVector);
+	}
+	// A mirror (an odd number of negative scales) turns the triangles inside out: turn them back.
+	const FVector3f S = T.GetScale3D();
+	if (S.X * S.Y * S.Z < 0.f)
+	{
+		for (int32 k = 0; k + 2 < I.Num(); k += 3)
+		{
+			Swap(I[k + 1], I[k + 2]);
+		}
+	}
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Noise
+
+namespace SeaNoise
+{
+	float Hash(int32 X, int32 Y, int32 Z, int32 Seed)
+	{
+		uint32 h = static_cast<uint32>(X) * 0x8da6b343u ^ static_cast<uint32>(Y) * 0xd8163841u ^ static_cast<uint32>(Z) * 0xcb1ab31fu ^ static_cast<uint32>(Seed) * 0x9e3779b9u;
+		h ^= h >> 13;
+		h *= 0x5bd1e995u;
+		h ^= h >> 15;
+		return static_cast<float>(h & 0x00ffffffu) / static_cast<float>(0x01000000u);
+	}
+
+	float Rand(int32 N, int32 Seed)
+	{
+		return Hash(N, N * 7 + 3, N * 13 + 5, Seed);
+	}
+
+	static float Fade(float t)
+	{
+		return t * t * t * (t * (t * 6.f - 15.f) + 10.f);
+	}
+
+	float Value(const FVector3f& Point, int32 Seed)
+	{
+		const int32 X0 = FMath::FloorToInt(Point.X);
+		const int32 Y0 = FMath::FloorToInt(Point.Y);
+		const int32 Z0 = FMath::FloorToInt(Point.Z);
+		const float fx = Fade(Point.X - X0);
+		const float fy = Fade(Point.Y - Y0);
+		const float fz = Fade(Point.Z - Z0);
+		float Corner[2][2][2];
+		for (int32 a = 0; a < 2; ++a)
+		{
+			for (int32 b = 0; b < 2; ++b)
+			{
+				for (int32 c = 0; c < 2; ++c)
+				{
+					Corner[a][b][c] = Hash(X0 + a, Y0 + b, Z0 + c, Seed);
+				}
+			}
+		}
+		const float x00 = FMath::Lerp(Corner[0][0][0], Corner[1][0][0], fx);
+		const float x10 = FMath::Lerp(Corner[0][1][0], Corner[1][1][0], fx);
+		const float x01 = FMath::Lerp(Corner[0][0][1], Corner[1][0][1], fx);
+		const float x11 = FMath::Lerp(Corner[0][1][1], Corner[1][1][1], fx);
+		const float y0 = FMath::Lerp(x00, x10, fy);
+		const float y1 = FMath::Lerp(x01, x11, fy);
+		return FMath::Lerp(y0, y1, fz) * 2.f - 1.f;
+	}
+
+	float Fbm(const FVector3f& Point, int32 Octaves, int32 Seed)
+	{
+		float Sum = 0.f;
+		float Amp = 0.5f;
+		float Total = 0.f;
+		FVector3f Q = Point;
+		for (int32 o = 0; o < Octaves; ++o)
+		{
+			Sum += Amp * Value(Q, Seed + o * 101);
+			Total += Amp;
+			Amp *= 0.5f;
+			Q = Q * 2.03f + FVector3f(17.1f, 3.7f, 9.3f);
+		}
+		return Total > 0.f ? Sum / Total : 0.f;
+	}
+
+	float Ridged(const FVector3f& Point, int32 Octaves, int32 Seed)
+	{
+		float Sum = 0.f;
+		float Amp = 0.5f;
+		float Total = 0.f;
+		FVector3f Q = Point;
+		for (int32 o = 0; o < Octaves; ++o)
+		{
+			const float r = 1.f - FMath::Abs(Value(Q, Seed + o * 211));
+			Sum += Amp * r * r;
+			Total += Amp;
+			Amp *= 0.5f;
+			Q = Q * 2.1f + FVector3f(5.3f, 11.9f, 2.1f);
+		}
+		return Total > 0.f ? Sum / Total : 0.f;
+	}
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Shapes
+
+namespace
+{
+	using namespace SeaNoise;
+
+	/** A unit sphere made of triangles, Detail times finer than an icosahedron. */
+	FSeaMesh IcoSphere(int32 Detail)
+	{
+		FSeaMesh M;
+		const float t = (1.f + FMath::Sqrt(5.f)) * 0.5f;
+		const FVector3f Start[12] = {
+			{ -1, t, 0 }, { 1, t, 0 }, { -1, -t, 0 }, { 1, -t, 0 },
+			{ 0, -1, t }, { 0, 1, t }, { 0, -1, -t }, { 0, 1, -t },
+			{ t, 0, -1 }, { t, 0, 1 }, { -t, 0, -1 }, { -t, 0, 1 },
+		};
+		for (const FVector3f& V : Start)
+		{
+			M.Add(V.GetSafeNormal());
+		}
+		// Winding throughout: a triangle A, B, C faces the side that (B - A) x (C - A) points to. Unreal draws a
+		// triangle from the other side, (C - A) x (B - A), so SeaMeshAsset::ToMeshDescription and the game's
+		// fallback in SeaWorld.cpp reverse each triangle on the way out. These faces all point outward.
+		const int32 Faces[20][3] = {
+			{ 0, 11, 5 }, { 0, 5, 1 }, { 0, 1, 7 }, { 0, 7, 10 }, { 0, 10, 11 },
+			{ 1, 5, 9 }, { 5, 11, 4 }, { 11, 10, 2 }, { 10, 7, 6 }, { 7, 1, 8 },
+			{ 3, 9, 4 }, { 3, 4, 2 }, { 3, 2, 6 }, { 3, 6, 8 }, { 3, 8, 9 },
+			{ 4, 9, 5 }, { 2, 4, 11 }, { 6, 2, 10 }, { 8, 6, 7 }, { 9, 8, 1 },
+		};
+		TArray<int32> Tris;
+		for (const auto& F : Faces)
+		{
+			Tris.Add(F[0]);
+			Tris.Add(F[1]);
+			Tris.Add(F[2]);
+		}
+		for (int32 d = 0; d < Detail; ++d)
+		{
+			TMap<uint64, int32> Middle;
+			auto Mid = [&M, &Middle](int32 A, int32 B)
+			{
+				const uint64 Key = A < B ? (static_cast<uint64>(A) << 32) | static_cast<uint32>(B) : (static_cast<uint64>(B) << 32) | static_cast<uint32>(A);
+				if (const int32* Found = Middle.Find(Key))
+				{
+					return *Found;
+				}
+				const int32 V = M.Add(((M.P[A] + M.P[B]) * 0.5f).GetSafeNormal());
+				Middle.Add(Key, V);
+				return V;
+			};
+			TArray<int32> Next;
+			Next.Reserve(Tris.Num() * 4);
+			for (int32 k = 0; k + 2 < Tris.Num(); k += 3)
+			{
+				const int32 A = Tris[k], B = Tris[k + 1], Cc = Tris[k + 2];
+				const int32 AB = Mid(A, B), BC = Mid(B, Cc), CA = Mid(Cc, A);
+				Next.Append({ A, AB, CA, B, BC, AB, Cc, CA, BC, AB, BC, CA });
+			}
+			Tris = MoveTemp(Next);
+		}
+		for (int32 k = 0; k + 2 < Tris.Num(); k += 3)
+		{
+			M.Tri(Tris[k], Tris[k + 1], Tris[k + 2]);
+		}
+		return M;
+	}
+
+	/** A tube from A to B, its radius going from R0 to R1, Sides round, open at the ends. Sway: the UV.y at each end. */
+	void Tube(FSeaMesh& M, const FVector3f& A, const FVector3f& B, float R0, float R1, int32 Sides, const FLinearColor& C0, const FLinearColor& C1, float Phase = 0.f, float Sway0 = 0.f, float Sway1 = 0.f)
+	{
+		const FVector3f Axis = (B - A).GetSafeNormal(UE_SMALL_NUMBER, FVector3f::UpVector);
+		const FVector3f Side = (FMath::Abs(Axis.Z) < 0.9f ? FVector3f::CrossProduct(Axis, FVector3f::UpVector) : FVector3f::CrossProduct(Axis, FVector3f::ForwardVector)).GetSafeNormal();
+		const FVector3f Side2 = FVector3f::CrossProduct(Axis, Side);
+		const int32 Base = M.Num();
+		for (int32 s = 0; s <= Sides; ++s)
+		{
+			const float a = 2.f * PI * s / Sides;
+			const FVector3f Dir = Side * FMath::Cos(a) + Side2 * FMath::Sin(a);
+			M.Add(A + Dir * R0, FVector2f(Phase, Sway0), C0);
+			M.Add(B + Dir * R1, FVector2f(Phase, Sway1), C1);
+		}
+		for (int32 s = 0; s < Sides; ++s)
+		{
+			const int32 a0 = Base + s * 2, b0 = a0 + 1, a1 = a0 + 2, b1 = a0 + 3;
+			M.Quad(a0, a1, b1, b0);
+		}
+	}
+
+	FLinearColor Shade(const FLinearColor& C, float Amount)
+	{
+		return FLinearColor(C.R * Amount, C.G * Amount, C.B * Amount, C.A);
+	}
+}
+
+namespace SeaShapes
+{
+	using namespace SeaNoise;
+
+	FSeaMesh Rock(const FVector3f& Radii, int32 Seed, float Roughness, int32 Detail)
+	{
+		FSeaMesh M = IcoSphere(FMath::Clamp(Detail, 1, 6));
+		const FVector3f Offset(Rand(1, Seed) * 50.f, Rand(2, Seed) * 50.f, Rand(3, Seed) * 50.f);
+		// Larger rocks get more, finer breaks: the noise is in metres of rock, not fractions of it.
+		const float Scale = FMath::Max(Radii.X, FMath::Max(Radii.Y, Radii.Z)) / 100.f;
+		for (int32 v = 0; v < M.Num(); ++v)
+		{
+			const FVector3f D = M.P[v];
+			const FVector3f Q = D * (1.2f + 0.25f * Scale) + Offset;
+			const float Lumps = Fbm(Q, 5, Seed);
+			const float Breaks = Ridged(Q * 1.7f, 3, Seed + 7) - 0.5f;
+			// Rock breaks in shelves: a little stepping in height reads as strata.
+			const float Shelf = FMath::Frac(D.Z * (2.f + Rand(4, Seed) * 3.f)) < 0.15f ? -0.04f : 0.f;
+			float r = 1.f + Roughness * (0.7f * Lumps + 0.55f * Breaks) + Shelf * Roughness;
+			r = FMath::Max(r, 0.35f);
+			FVector3f Pos = D * Radii * r;
+			M.P[v] = Pos;
+			// No sway: rocks, and the bodies of kina, sponges and the like, stay put.
+			M.UV[v] = FVector2f::ZeroVector;
+		}
+		M.ComputeNormals();
+		return M;
+	}
+
+	FSeaMesh Arch(float Hole, float Thick, int32 Seed)
+	{
+		FSeaMesh M;
+		const int32 U = 72, V = 24;
+		const float R = Hole + Thick;
+		const FVector3f Offset(Rand(11, Seed) * 40.f, Rand(12, Seed) * 40.f, Rand(13, Seed) * 40.f);
+		for (int32 u = 0; u <= U; ++u)
+		{
+			const float a = 2.f * PI * u / U;
+			// Heavier at the foot, where the ring meets the floor.
+			const float Foot = 1.f + 0.7f * FMath::Max(0.f, -FMath::Sin(a));
+			const float r = Thick * Foot;
+			const FVector3f Centre(FMath::Cos(a) * R, 0.f, FMath::Sin(a) * R);
+			for (int32 v = 0; v <= V; ++v)
+			{
+				const float b = 2.f * PI * v / V;
+				FVector3f Out = FVector3f(FMath::Cos(a) * FMath::Cos(b), 1.35f * FMath::Sin(b), FMath::Sin(a) * FMath::Cos(b));
+				const FVector3f Raw = Centre + Out * r;
+				const FVector3f Q = Raw / 160.f + Offset;
+				const float Bump = 0.32f * Fbm(Q, 5, Seed) + 0.22f * (Ridged(Q * 1.6f, 3, Seed + 3) - 0.5f);
+				const FVector3f Pos = Centre + Out * r * (1.f + Bump);
+				M.Add(Pos, FVector2f(Rand(5, Seed), 0.f));
+			}
+		}
+		for (int32 u = 0; u < U; ++u)
+		{
+			for (int32 v = 0; v < V; ++v)
+			{
+				const int32 a0 = u * (V + 1) + v, a1 = (u + 1) * (V + 1) + v;
+				M.Quad(a0, a0 + 1, a1 + 1, a1);
+			}
+		}
+		M.ComputeNormals();
+		return M;
+	}
+
+	FSeaMesh Tunnel(const TArray<FVector3f>& Path, float Radius, float Wall, int32 Seed)
+	{
+		FSeaMesh M;
+		if (Path.Num() < 2)
+		{
+			return M;
+		}
+		// Catmull-Rom through the points, about every 40 cm.
+		TArray<FVector3f> Line;
+		for (int32 k = 0; k + 1 < Path.Num(); ++k)
+		{
+			const FVector3f P0 = Path[FMath::Max(k - 1, 0)], P1 = Path[k], P2 = Path[k + 1], P3 = Path[FMath::Min(k + 2, Path.Num() - 1)];
+			const int32 Steps = FMath::Max(2, FMath::CeilToInt((P2 - P1).Size() / 40.f));
+			for (int32 s = 0; s < Steps; ++s)
+			{
+				const float t = static_cast<float>(s) / Steps;
+				const float t2 = t * t, t3 = t2 * t;
+				Line.Add(0.5f * ((2.f * P1) + (-P0 + P2) * t + (2.f * P0 - 5.f * P1 + 4.f * P2 - P3) * t2 + (-P0 + 3.f * P1 - 3.f * P2 + P3) * t3));
+			}
+		}
+		Line.Add(Path.Last());
+
+		const int32 S = 28;
+		const FVector3f Offset(Rand(21, Seed) * 40.f, Rand(22, Seed) * 40.f, Rand(23, Seed) * 40.f);
+		FVector3f B1 = FVector3f::ZeroVector;
+		TArray<int32> InnerStart, OuterStart;
+		for (int32 i = 0; i < Line.Num(); ++i)
+		{
+			const FVector3f T = (Line[FMath::Min(i + 1, Line.Num() - 1)] - Line[FMath::Max(i - 1, 0)]).GetSafeNormal(UE_SMALL_NUMBER, FVector3f::ForwardVector);
+			// Carry the frame along the tunnel so it does not twist.
+			if (i == 0)
+			{
+				B1 = FVector3f::CrossProduct(T, FVector3f::UpVector).GetSafeNormal(UE_SMALL_NUMBER, FVector3f::RightVector);
+			}
+			B1 = (B1 - T * FVector3f::DotProduct(B1, T)).GetSafeNormal(UE_SMALL_NUMBER, FVector3f::RightVector);
+			const FVector3f B2 = FVector3f::CrossProduct(T, B1);
+			InnerStart.Add(M.Num());
+			for (int32 s = 0; s <= S; ++s)
+			{
+				const float a = 2.f * PI * s / S;
+				const FVector3f Dir = B1 * FMath::Cos(a) + B2 * FMath::Sin(a);
+				const FVector3f Q = (Line[i] + Dir * Radius) / 140.f + Offset;
+				float r = Radius * (1.f + 0.28f * Fbm(Q, 4, Seed) + 0.15f * (Ridged(Q * 1.5f, 3, Seed + 1) - 0.5f));
+				FVector3f Pos = Line[i] + Dir * r;
+				// A floor of rubble: flatter underneath.
+				const float Floor = Line[i].Z - Radius * 0.62f;
+				Pos.Z = FMath::Max(Pos.Z, Floor + 6.f * Fbm(Q * 3.f, 2, Seed + 9));
+				M.Add(Pos, FVector2f(Rand(5, Seed), 0.f));
+			}
+			OuterStart.Add(M.Num());
+			for (int32 s = 0; s <= S; ++s)
+			{
+				const float a = 2.f * PI * s / S;
+				const FVector3f Dir = B1 * FMath::Cos(a) + B2 * FMath::Sin(a);
+				const FVector3f Q = (Line[i] + Dir * (Radius + Wall)) / 200.f + Offset * 1.3f;
+				const float r = (Radius + Wall) * (1.f + 0.3f * Fbm(Q, 4, Seed + 4));
+				M.Add(Line[i] + Dir * r, FVector2f(Rand(5, Seed), 0.f));
+			}
+		}
+		for (int32 i = 0; i + 1 < Line.Num(); ++i)
+		{
+			for (int32 s = 0; s < S; ++s)
+			{
+				// Inside, the walls face the axis; outside, away from it.
+				const int32 a = InnerStart[i] + s, b = InnerStart[i + 1] + s;
+				M.Quad(a, b, b + 1, a + 1);
+				const int32 c = OuterStart[i] + s, d = OuterStart[i + 1] + s;
+				M.Quad(c, c + 1, d + 1, d);
+			}
+		}
+		// The two mouths: rings joining the inside to the outside.
+		const int32 Last = Line.Num() - 1;
+		for (int32 s = 0; s < S; ++s)
+		{
+			M.Quad(InnerStart[0] + s, InnerStart[0] + s + 1, OuterStart[0] + s + 1, OuterStart[0] + s);
+			M.Quad(InnerStart[Last] + s, OuterStart[Last] + s, OuterStart[Last] + s + 1, InnerStart[Last] + s + 1);
+		}
+		M.ComputeNormals();
+		return M;
+	}
+
+	FSeaMesh KelpPlant(float Height, int32 Fronds, float Plant, int32 Seed)
+	{
+		FSeaMesh M;
+		const float Total = Height * 1.8f;
+		const FLinearColor Stalk(0.30f, 0.22f, 0.10f);
+		const FLinearColor Leaf = FLinearColor(0.42f, 0.33f, 0.12f) * (0.85f + 0.3f * Rand(1, Seed));
+		// The stalk: two thin crossing strips, so it reads from every side.
+		for (int32 k = 0; k < 2; ++k)
+		{
+			const FVector3f Across = k == 0 ? FVector3f(2.f, 0.f, 0.f) : FVector3f(0.f, 2.f, 0.f);
+			const int32 Steps = 6;
+			const int32 Base = M.Num();
+			for (int32 s = 0; s <= Steps; ++s)
+			{
+				const float t = static_cast<float>(s) / Steps;
+				const FVector3f Spine(Rand(2, Seed) * 6.f * t * t, Rand(3, Seed) * 6.f * t * t, Height * t);
+				const float Sway = Spine.Z / Total;
+				M.Add(Spine - Across, FVector2f(Plant, Sway), Stalk);
+				M.Add(Spine + Across, FVector2f(Plant, Sway), Stalk);
+			}
+			for (int32 s = 0; s < Steps; ++s)
+			{
+				M.Quad(Base + s * 2, Base + s * 2 + 1, Base + s * 2 + 3, Base + s * 2 + 2);
+			}
+		}
+		// The crown: broad fronds rising and drooping out from the top of the stalk.
+		const FVector3f Top(Rand(2, Seed) * 6.f, Rand(3, Seed) * 6.f, Height);
+		for (int32 f = 0; f < Fronds; ++f)
+		{
+			const float a = 2.f * PI * (f + 0.4f * Rand(10 + f, Seed)) / Fronds;
+			const FVector3f Out(FMath::Cos(a), FMath::Sin(a), 0.f);
+			const FVector3f Across(-Out.Y, Out.X, 0.f);
+			const float Len = Height * (0.7f + 0.4f * Rand(30 + f, Seed));
+			const float Width = 7.f + 5.f * Rand(40 + f, Seed);
+			const int32 Steps = 8;
+			const int32 Base = M.Num();
+			FVector3f Pos = Top;
+			for (int32 s = 0; s <= Steps; ++s)
+			{
+				const float t = static_cast<float>(s) / Steps;
+				// Up first, then out, then drooping at the tip.
+				const FVector3f Dir = (Out * (0.4f + t) + FVector3f(0.f, 0.f, 1.1f - 1.6f * t)).GetSafeNormal();
+				if (s > 0)
+				{
+					Pos += Dir * (Len / Steps);
+				}
+				const float W = Width * FMath::Sin(PI * FMath::Clamp(0.15f + 0.85f * t, 0.f, 1.f)) + 1.f;
+				const float Sway = FMath::Clamp(Pos.Z / Total + 0.25f * t, 0.f, 1.f);
+				const FLinearColor Colour = Leaf * (0.9f + 0.25f * t);
+				M.Add(Pos - Across * W, FVector2f(Plant, Sway), Colour);
+				M.Add(Pos + Across * W, FVector2f(Plant, Sway), Colour);
+			}
+			for (int32 s = 0; s < Steps; ++s)
+			{
+				M.Quad(Base + s * 2, Base + s * 2 + 1, Base + s * 2 + 3, Base + s * 2 + 2);
+			}
+		}
+		M.ComputeNormals();
+		return M;
+	}
+
+	FSeaMesh Fish(const FFishLook& L)
+	{
+		FSeaMesh M;
+		const float Len = L.Length;
+		const float BodyLen = Len * (1.f - L.Tail * 0.55f); // the tail fin takes the rest
+		const float Nose = Len * 0.5f;
+		const int32 Rings = 22, Round = 16;
+		const float a = 0.25f + 0.55f * L.Snout;
+		// Shape along the body: the deepest point about a third back, narrowing to the root of the tail.
+		auto Profile = [a](float t)
+		{
+			const float g = FMath::Pow(FMath::Max(t, 0.f), a) * FMath::Pow(FMath::Max(1.f - t, 0.f), 0.85f);
+			const float Peak = FMath::Pow(a / (a + 0.85f), a) * FMath::Pow(0.85f / (a + 0.85f), 0.85f);
+			return FMath::Max(g / Peak, t > 0.05f ? 0.13f : 0.f);
+		};
+		auto Paint = [&L](float t, float Up, float SideY, float Seedish)
+		{
+			FLinearColor C = FMath::Lerp(L.Belly, L.Back, FMath::SmoothStep(-0.35f, 0.45f, Up));
+			float Mark = 0.f;
+			switch (L.Pattern)
+			{
+			case 0: // spots
+			{
+				const float u = t * 18.f, v = Up * 5.f + 3.f;
+				const float d = FVector2f(FMath::Frac(u) - 0.5f, FMath::Frac(v) - 0.5f).Size();
+				Mark = (Up > -0.2f && d < 0.22f && Rand(FMath::FloorToInt(u) * 31 + FMath::FloorToInt(v), 77) > 0.35f) ? 1.f : 0.f;
+				break;
+			}
+			case 1: // bars across
+				Mark = (t > 0.15f && t < 0.9f && FMath::Frac(t * 6.f) < 0.32f && Up > -0.5f) ? 1.f : 0.f;
+				break;
+			case 2: // a stripe along the side
+				Mark = (FMath::Abs(Up - 0.05f) < 0.14f && t > 0.12f) ? 1.f : 0.f;
+				break;
+			case 4: // an eye spot near the tail
+				Mark = (FVector2f((t - 0.78f) * 4.f, Up * 1.2f).Size() < 0.25f) ? 1.f : 0.f;
+				break;
+			case 5: // broad bands
+				Mark = (t > 0.1f && FMath::Frac(t * 3.f + 0.2f) < 0.22f) ? 1.f : 0.f;
+				break;
+			default:
+				break;
+			}
+			C = FMath::Lerp(C, L.Marks, Mark);
+			// The eye: dark with a pale ring, on each side behind the snout.
+			const float Eye = FVector2f((t - 0.11f) * 8.f, (Up - 0.25f) * 3.f).Size();
+			if (FMath::Abs(SideY) > 0.3f && Eye < 0.5f)
+			{
+				C = Eye < 0.3f ? FLinearColor(0.02f, 0.02f, 0.02f) : FLinearColor(0.85f, 0.8f, 0.6f);
+			}
+			return C;
+		};
+		// The tip of the nose, then the rings back to the tail.
+		const int32 Tip = M.Add(FVector3f(Nose, 0.f, 0.f), FVector2f(0.f, 0.f), Paint(0.f, 0.3f, 0.f, 0.f));
+		TArray<int32> RingStart;
+		for (int32 r = 1; r <= Rings; ++r)
+		{
+			const float t = static_cast<float>(r) / Rings;
+			const float X = Nose - t * BodyLen;
+			const float H = Len * L.Height * 0.5f * Profile(t);
+			const float W = Len * L.Width * 0.5f * Profile(t);
+			RingStart.Add(M.Num());
+			for (int32 s = 0; s < Round; ++s)
+			{
+				const float Ang = 2.f * PI * s / Round;
+				const float y = FMath::Cos(Ang), z = FMath::Sin(Ang);
+				// Flatter belly, rounder back.
+				const float Z = z > 0.f ? z * H : z * H * 0.85f;
+				M.Add(FVector3f(X, y * W, Z), FVector2f(0.f, t * (BodyLen / Len)), Paint(t, z, y, 0.f));
+			}
+		}
+		for (int32 s = 0; s < Round; ++s)
+		{
+			const int32 s1 = (s + 1) % Round;
+			M.Tri(Tip, RingStart[0] + s, RingStart[0] + s1);
+		}
+		for (int32 r = 0; r + 1 < RingStart.Num(); ++r)
+		{
+			for (int32 s = 0; s < Round; ++s)
+			{
+				const int32 s1 = (s + 1) % Round;
+				M.Quad(RingStart[r] + s, RingStart[r + 1] + s, RingStart[r + 1] + s1, RingStart[r] + s1);
+			}
+		}
+		const FVector3f TailRoot(Nose - BodyLen, 0.f, 0.f);
+		const int32 Back = M.Add(TailRoot, FVector2f(0.f, BodyLen / Len), Paint(1.f, 0.f, 0.f, 0.f));
+		for (int32 s = 0; s < Round; ++s)
+		{
+			const int32 s1 = (s + 1) % Round;
+			M.Tri(Back, RingStart.Last() + s1, RingStart.Last() + s);
+		}
+
+		// Fins are thin plates, drawn on both faces.
+		auto Plate = [&M](const TArray<FVector3f>& Outline, const FLinearColor& Colour, float Thick, float SwayFrom, float SwayTo, float X0, float X1)
+		{
+			// A fan from the first point. Thick: how far apart the two faces are.
+			for (int32 Face = 0; Face < 2; ++Face)
+			{
+				const float Off = Face == 0 ? -Thick : Thick;
+				const int32 Base = M.Num();
+				for (const FVector3f& Q : Outline)
+				{
+					const float k = FMath::Clamp((Q.X - X0) / (X1 - X0), 0.f, 1.f);
+					M.Add(Q + FVector3f(0.f, Off, 0.f), FVector2f(0.f, FMath::Lerp(SwayFrom, SwayTo, k)), Colour);
+				}
+				for (int32 k = 1; k + 1 < Outline.Num(); ++k)
+				{
+					if (Face == 0)
+					{
+						M.Tri(Base, Base + k, Base + k + 1);
+					}
+					else
+					{
+						M.Tri(Base, Base + k + 1, Base + k);
+					}
+				}
+			}
+		};
+		const float TailLen = Len * L.Tail;
+		const float TailEnd = TailRoot.X - TailLen * 0.9f;
+		const float TailSway0 = BodyLen / Len;
+		TArray<FVector3f> Tail;
+		Tail.Add(TailRoot + FVector3f(Len * 0.03f, 0.f, 0.f));
+		if (L.bCrescentTail)
+		{
+			Tail.Append({ TailRoot + FVector3f(-TailLen * 0.25f, 0.f, TailLen * 0.35f), FVector3f(TailEnd, 0.f, TailLen * 0.62f), FVector3f(TailRoot.X - TailLen * 0.38f, 0.f, 0.f),
+				FVector3f(TailEnd + TailLen * 0.1f, 0.f, -TailLen * 0.5f), TailRoot + FVector3f(-TailLen * 0.25f, 0.f, -TailLen * 0.3f) });
+		}
+		else
+		{
+			Tail.Append({ TailRoot + FVector3f(-TailLen * 0.1f, 0.f, TailLen * 0.2f), FVector3f(TailEnd, 0.f, TailLen * 0.48f), FVector3f(TailRoot.X - TailLen * 0.68f, 0.f, 0.f),
+				FVector3f(TailEnd, 0.f, -TailLen * 0.48f), TailRoot + FVector3f(-TailLen * 0.1f, 0.f, -TailLen * 0.2f) });
+		}
+		Plate(Tail, L.FinColour, 0.4f, TailSway0, 1.f, TailRoot.X, TailEnd);
+
+		// The fin along the back.
+		const float F0 = Nose - BodyLen * L.FinStart, F1 = Nose - BodyLen * (L.FinStart + L.FinLength);
+		const float Top0 = Len * L.Height * 0.5f * Profile(L.FinStart) * 0.9f;
+		const float Top1 = Len * L.Height * 0.5f * Profile(L.FinStart + L.FinLength) * 0.9f;
+		TArray<FVector3f> Dorsal = { FVector3f(F0, 0.f, Top0), FVector3f(F0 - (F0 - F1) * 0.25f, 0.f, Top0 + Len * L.Fin), FVector3f(F1, 0.f, Top1 + Len * L.Fin * 0.35f), FVector3f(F1, 0.f, Top1) };
+		Plate(Dorsal, L.FinColour, 0.3f, L.FinStart * BodyLen / Len, (L.FinStart + L.FinLength) * BodyLen / Len, F0, F1);
+		// A fin underneath, smaller, towards the tail.
+		const float A0 = Nose - BodyLen * 0.62f, A1 = Nose - BodyLen * 0.85f;
+		const float Bot0 = -Len * L.Height * 0.5f * Profile(0.62f) * 0.8f, Bot1 = -Len * L.Height * 0.5f * Profile(0.85f) * 0.8f;
+		TArray<FVector3f> Anal = { FVector3f(A0, 0.f, Bot0), FVector3f(A1, 0.f, Bot1), FVector3f(A1, 0.f, Bot1 - Len * L.Fin * 0.5f), FVector3f(A0 - (A0 - A1) * 0.3f, 0.f, Bot0 - Len * L.Fin * 0.6f) };
+		Plate(Anal, L.FinColour, 0.3f, 0.62f, 0.85f, A0, A1);
+		M.ComputeNormals();
+		return M;
+	}
+
+	FSeaMesh Ray(float Span, const FLinearColor& Back, const FLinearColor& Marks)
+	{
+		FSeaMesh M;
+		const int32 Rows = 16, Cols = 20;
+		const float Front = Span * 0.42f, Rear = -Span * 0.38f;
+		// UV.x = 1 tells the material this is a ray: its wings flap, rather than its tail sweeping.
+		for (int32 Face = 0; Face < 2; ++Face)
+		{
+			const int32 Base = M.Num();
+			for (int32 r = 0; r <= Rows; ++r)
+			{
+				const float t = static_cast<float>(r) / Rows;
+				const float X = FMath::Lerp(Front, Rear, t);
+				// A diamond: widest a third of the way back.
+				const float Half = Span * 0.5f * (t < 0.33f ? FMath::Sin(t / 0.33f * HALF_PI) : FMath::Cos((t - 0.33f) / 0.67f * HALF_PI)) + 1.f;
+				for (int32 c = 0; c <= Cols; ++c)
+				{
+					const float u = static_cast<float>(c) / Cols * 2.f - 1.f;
+					const float Y = u * Half;
+					const float Thick = Span * 0.05f * (1.f - u * u) * (1.f - 0.6f * t);
+					const float Z = Face == 0 ? Thick : -Thick * 0.4f;
+					const float Spot = (Face == 0 && Rand(r * 41 + c, 9) > 0.86f) ? 1.f : 0.f;
+					const FLinearColor Colour = Face == 0 ? FMath::Lerp(Back, Marks, Spot) : FLinearColor(0.85f, 0.85f, 0.82f);
+					M.Add(FVector3f(X, Y, Z), FVector2f(1.f, FMath::Abs(u)), Colour);
+				}
+			}
+			for (int32 r = 0; r < Rows; ++r)
+			{
+				for (int32 c = 0; c < Cols; ++c)
+				{
+					const int32 a0 = Base + r * (Cols + 1) + c, a1 = a0 + Cols + 1;
+					if (Face == 0)
+					{
+						M.Quad(a0, a0 + 1, a1 + 1, a1);
+					}
+					else
+					{
+						M.Quad(a0, a1, a1 + 1, a0 + 1);
+					}
+				}
+			}
+		}
+		// The whip of a tail.
+		Tube(M, FVector3f(Rear + 2.f, 0.f, 0.f), FVector3f(Rear - Span * 0.9f, 0.f, 0.f), Span * 0.03f, 0.3f, 5, Back, Back, 1.f, 0.f, 0.f);
+		M.ComputeNormals();
+		return M;
+	}
+
+	FSeaMesh Wreck(float Length, int32 Seed)
+	{
+		FSeaMesh M;
+		const float L = Length, B = L * 0.28f, D = L * 0.15f;
+		const int32 NL = FMath::Max(20, FMath::CeilToInt(L / 40.f)), NS = 16;
+		const float BreakX = L * 0.18f;
+		// The bow has broken away, slewed round and settled lower.
+		const FTransform3f BowMove(FRotator3f(-4.f, 16.f, 9.f), FVector3f(L * 0.04f, B * 0.35f, -D * 0.12f));
+		auto Width = [L](float X)
+		{
+			const float h = X / (L * 0.5f);
+			return X > 0.f ? FMath::Pow(FMath::Max(1.f - FMath::Pow(h, 2.2f), 0.f), 0.5f) : 1.f - 0.12f * h * h;
+		};
+		auto HullPoint = [&](float X, float Phi)
+		{
+			const float s = FMath::Sin(Phi);
+			const FVector3f Pt(X, -B * 0.5f * Width(X) * FMath::Cos(Phi), D * (1.f - FMath::Pow(FMath::Max(s, 0.f), 0.4f)));
+			return X > BreakX ? BowMove.TransformPosition(Pt) : Pt;
+		};
+		auto InBreach = [&](float X, float Y, float Z)
+		{
+			// A hole in the starboard side big enough to swim in, and the gap at the break.
+			return (Y > 0.f && X > -L * 0.12f && X < L * 0.06f && Z > D * 0.2f && Z < D * 0.92f);
+		};
+		const int32 HullBase = M.Num();
+		for (int32 i = 0; i <= NL; ++i)
+		{
+			const float X = -L * 0.5f + L * i / NL;
+			for (int32 j = 0; j <= NS; ++j)
+			{
+				const float Phi = PI * j / NS;
+				const FVector3f Pt = HullPoint(X, Phi);
+				M.Add(Pt, FVector2f(Rand(i * 31 + j, Seed), FMath::Clamp(Pt.Z / D, 0.f, 1.f)));
+			}
+		}
+		for (int32 i = 0; i < NL; ++i)
+		{
+			const float X = -L * 0.5f + L * (i + 0.5f) / NL;
+			for (int32 j = 0; j < NS; ++j)
+			{
+				const float Phi = PI * (j + 0.5f) / NS;
+				const float Y = -B * 0.5f * FMath::Cos(Phi);
+				const float Z = D * (1.f - FMath::Pow(FMath::Sin(Phi), 0.4f));
+				// The ragged edge at the break, and a few planks sprung elsewhere.
+				const bool bBreak = FMath::Abs(X - BreakX) < L / NL * (1.2f + 2.5f * Rand(j, Seed + 3));
+				const bool bSprung = Z > D * 0.45f && Rand(i * 97 + j, Seed + 5) > 0.93f;
+				if (bBreak || bSprung || InBreach(X, Y, Z))
+				{
+					continue;
+				}
+				const int32 a = HullBase + i * (NS + 1) + j, b = a + NS + 1;
+				M.Quad(a, a + 1, b + 1, b);
+			}
+		}
+		// Frames showing through the hole and either side of the break.
+		for (float X = -L * 0.5f + 60.f; X < L * 0.5f - 60.f; X += 70.f)
+		{
+			const bool bShow = (X > -L * 0.14f && X < L * 0.08f) || FMath::Abs(X - BreakX) < 120.f;
+			if (!bShow)
+			{
+				continue;
+			}
+			const int32 Base = M.Num();
+			for (int32 j = 0; j <= NS; ++j)
+			{
+				const float Phi = PI * j / NS;
+				const FVector3f Outer = HullPoint(X, Phi);
+				const FVector3f Inward = (FVector3f(Outer.X, 0.f, D * 0.6f) - Outer).GetSafeNormal() * 9.f;
+				M.Add(Outer + Inward + FVector3f(-4.f, 0.f, 0.f), FVector2f(0.3f, Outer.Z / D));
+				M.Add(Outer + Inward + FVector3f(4.f, 0.f, 0.f), FVector2f(0.3f, Outer.Z / D));
+			}
+			for (int32 j = 0; j < NS; ++j)
+			{
+				M.Quad(Base + j * 2, Base + j * 2 + 1, Base + j * 2 + 3, Base + j * 2 + 2);
+			}
+		}
+		// Deck on the bow, and the beams where the deck aft has rotted away.
+		{
+			const int32 Cols = 8;
+			const int32 Base = M.Num();
+			const int32 Steps = 12;
+			for (int32 i = 0; i <= Steps; ++i)
+			{
+				const float X = FMath::Lerp(BreakX + 40.f, L * 0.48f, static_cast<float>(i) / Steps);
+				for (int32 c = 0; c <= Cols; ++c)
+				{
+					const float Y = (static_cast<float>(c) / Cols - 0.5f) * B * Width(X) * 0.96f;
+					M.Add(BowMove.TransformPosition(FVector3f(X, Y, D)), FVector2f(0.6f, 1.f));
+				}
+			}
+			for (int32 i = 0; i < Steps; ++i)
+			{
+				for (int32 c = 0; c < Cols; ++c)
+				{
+					if (Rand(i * 13 + c, Seed + 8) > 0.86f)
+					{
+						continue;
+					}
+					const int32 a = Base + i * (Cols + 1) + c, b = a + Cols + 1;
+					M.Quad(a, b, b + 1, a + 1);
+				}
+			}
+		}
+		for (float X = -L * 0.45f; X < BreakX - 50.f; X += 140.f)
+		{
+			if (Rand(FMath::FloorToInt(X), Seed + 11) > 0.7f)
+			{
+				continue;
+			}
+			const float Hw = B * 0.5f * Width(X) * 0.95f;
+			Tube(M, FVector3f(X, -Hw, D - 6.f), FVector3f(X, Hw, D - 6.f), 7.f, 7.f, 4, FLinearColor::White, FLinearColor::White, 0.5f, 1.f, 1.f);
+		}
+		// The wheelhouse, still standing on the stern, its door and windows open.
+		{
+			const float X0 = -L * 0.42f, X1 = -L * 0.26f, Hw = B * 0.32f, Z0 = D - 10.f, Z1 = D + L * 0.11f;
+			auto Wall = [&M](const FVector3f& A, const FVector3f& Bv, float Z0w, float Z1w, bool bDoor)
+			{
+				const int32 Cols = 6, RowsW = 5;
+				const int32 Base = M.Num();
+				for (int32 r = 0; r <= RowsW; ++r)
+				{
+					for (int32 c = 0; c <= Cols; ++c)
+					{
+						const FVector3f Pt = FMath::Lerp(A, Bv, static_cast<float>(c) / Cols) + FVector3f(0.f, 0.f, FMath::Lerp(Z0w, Z1w, static_cast<float>(r) / RowsW));
+						M.Add(Pt, FVector2f(0.7f, 1.f));
+					}
+				}
+				for (int32 r = 0; r < RowsW; ++r)
+				{
+					for (int32 c = 0; c < Cols; ++c)
+					{
+						const bool bWindow = r == RowsW - 2 && (c == 1 || c == 4);
+						const bool bDoorway = bDoor && (c == 2 || c == 3) && r < RowsW - 1;
+						if (bWindow || bDoorway)
+						{
+							continue;
+						}
+						const int32 a = Base + r * (Cols + 1) + c, b = a + Cols + 1;
+						M.Quad(a, a + 1, b + 1, b);
+					}
+				}
+			};
+			Wall(FVector3f(X0, -Hw, 0.f), FVector3f(X1, -Hw, 0.f), Z0, Z1, false);
+			Wall(FVector3f(X1, Hw, 0.f), FVector3f(X0, Hw, 0.f), Z0, Z1, false);
+			Wall(FVector3f(X1, -Hw, 0.f), FVector3f(X1, Hw, 0.f), Z0, Z1, true);
+			Wall(FVector3f(X0, Hw, 0.f), FVector3f(X0, -Hw, 0.f), Z0, Z1, false);
+		}
+		// The mast, fallen across the side and into the sand.
+		Tube(M, FVector3f(L * 0.05f, B * 0.2f, D), FVector3f(L * 0.05f + L * 0.1f, B * 0.5f + L * 0.45f, -D * 0.6f), 13.f, 8.f, 8, FLinearColor::White, FLinearColor::White, 0.5f, 1.f, 0.f);
+		M.ComputeNormals();
+		return M;
+	}
+
+	FSeaMesh Coral(ECoral Kind, float Size, const FLinearColor& Colour, int32 Seed)
+	{
+		FSeaMesh M;
+		const FLinearColor Tip = FLinearColor(FMath::Min(Colour.R * 1.4f + 0.1f, 1.f), FMath::Min(Colour.G * 1.4f + 0.1f, 1.f), FMath::Min(Colour.B * 1.4f + 0.1f, 1.f));
+		switch (Kind)
+		{
+		case ECoral::Branch:
+		{
+			// Antler coral: each branch splits in two or three, a little thinner each time.
+			struct FBranch { FVector3f From; FVector3f Dir; float Len; float R; int32 Depth; };
+			TArray<FBranch> Todo = { { FVector3f::ZeroVector, FVector3f::UpVector, Size * 0.32f, Size * 0.05f, 0 } };
+			int32 Count = 0;
+			while (Todo.Num() && Count < 200)
+			{
+				const FBranch Br = Todo.Pop(EAllowShrinking::No);
+				const FVector3f To = Br.From + Br.Dir * Br.Len;
+				const float t0 = Br.Depth / 4.f, t1 = (Br.Depth + 1) / 4.f;
+				Tube(M, Br.From, To, Br.R, Br.R * 0.72f, 6, FMath::Lerp(Colour, Tip, t0), FMath::Lerp(Colour, Tip, t1));
+				++Count;
+				if (Br.Depth < 4)
+				{
+					const int32 Kids = 2 + (Rand(Count, Seed) > 0.6f ? 1 : 0);
+					for (int32 k = 0; k < Kids; ++k)
+					{
+						const float Yaw = 2.f * PI * (k + Rand(Count * 7 + k, Seed)) / Kids;
+						const float Tilt = 0.35f + 0.35f * Rand(Count * 11 + k, Seed);
+						const FVector3f Out(FMath::Cos(Yaw), FMath::Sin(Yaw), 0.f);
+						const FVector3f Dir = (Br.Dir * FMath::Cos(Tilt) + Out * FMath::Sin(Tilt) + FVector3f(0.f, 0.f, 0.25f)).GetSafeNormal();
+						Todo.Add({ To, Dir, Br.Len * 0.78f, Br.R * 0.72f, Br.Depth + 1 });
+					}
+				}
+				else
+				{
+					// A pale tip.
+					Tube(M, To, To + Br.Dir * Br.R * 2.f, Br.R * 0.72f, 0.2f, 5, Tip, Tip);
+				}
+			}
+			break;
+		}
+		case ECoral::Table:
+		{
+			Tube(M, FVector3f::ZeroVector, FVector3f(0.f, 0.f, Size * 0.28f), Size * 0.07f, Size * 0.05f, 8, Shade(Colour, 0.7f), Colour);
+			const int32 Rings = 10, Round = 36;
+			for (int32 Face = 0; Face < 2; ++Face)
+			{
+				const int32 Base = M.Num();
+				for (int32 r = 0; r <= Rings; ++r)
+				{
+					for (int32 s = 0; s < Round; ++s)
+					{
+						const float a = 2.f * PI * s / Round;
+						const float Rad = Size * 0.5f * r / Rings * (1.f + 0.12f * Fbm(FVector3f(FMath::Cos(a), FMath::Sin(a), 0.f) * 2.f, 3, Seed));
+						const float Z = Size * 0.28f + Size * 0.06f * (r / static_cast<float>(Rings)) * (r / static_cast<float>(Rings)) + (Face == 0 ? 3.f : -3.f);
+						M.Add(FVector3f(FMath::Cos(a) * Rad, FMath::Sin(a) * Rad, Z), FVector2f::ZeroVector, Face == 0 ? FMath::Lerp(Colour, Tip, static_cast<float>(r) / Rings) : Shade(Colour, 0.6f));
+					}
+				}
+				for (int32 r = 0; r < Rings; ++r)
+				{
+					for (int32 s = 0; s < Round; ++s)
+					{
+						const int32 a0 = Base + r * Round + s, a1 = Base + r * Round + (s + 1) % Round;
+						const int32 b0 = a0 + Round, b1 = a1 + Round;
+						if (Face == 0)
+						{
+							M.Quad(a0, b0, b1, a1);
+						}
+						else
+						{
+							M.Quad(a0, a1, b1, b0);
+						}
+					}
+				}
+			}
+			break;
+		}
+		case ECoral::Brain:
+		{
+			M = Rock(FVector3f(Size * 0.5f, Size * 0.5f, Size * 0.36f), Seed, 0.06f, 4);
+			for (int32 v = 0; v < M.Num(); ++v)
+			{
+				// Winding grooves.
+				const float g = Ridged(M.P[v] / (Size * 0.08f), 2, Seed);
+				M.C[v] = FMath::Lerp(Shade(Colour, 0.55f), Tip, FMath::SmoothStep(0.55f, 0.85f, g));
+			}
+			break;
+		}
+		case ECoral::Fan:
+		{
+			// A sea fan: a flat net of branches across the current. Both faces are drawn by the material.
+			struct FTwig { FVector2f From; FVector2f Dir; float Len; float W; int32 Depth; };
+			TArray<FTwig> Todo = { { FVector2f(0.f, 0.f), FVector2f(0.f, 1.f), Size * 0.3f, Size * 0.025f, 0 } };
+			int32 Count = 0;
+			while (Todo.Num() && Count < 300)
+			{
+				const FTwig Tw = Todo.Pop(EAllowShrinking::No);
+				const FVector2f To = Tw.From + Tw.Dir * Tw.Len;
+				const FVector2f Side(-Tw.Dir.Y * Tw.W, Tw.Dir.X * Tw.W);
+				const float Sway0 = Tw.From.Y / Size, Sway1 = To.Y / Size;
+				const FLinearColor C0 = FMath::Lerp(Colour, Tip, Tw.Depth / 6.f), C1 = FMath::Lerp(Colour, Tip, (Tw.Depth + 1) / 6.f);
+				const int32 a = M.Add(FVector3f(0.f, Tw.From.X - Side.X, Tw.From.Y - Side.Y), FVector2f(0.f, Sway0 * 0.3f), C0);
+				const int32 b = M.Add(FVector3f(0.f, Tw.From.X + Side.X, Tw.From.Y + Side.Y), FVector2f(0.f, Sway0 * 0.3f), C0);
+				const int32 c = M.Add(FVector3f(0.f, To.X + Side.X * 0.7f, To.Y + Side.Y * 0.7f), FVector2f(0.f, Sway1 * 0.3f), C1);
+				const int32 d = M.Add(FVector3f(0.f, To.X - Side.X * 0.7f, To.Y - Side.Y * 0.7f), FVector2f(0.f, Sway1 * 0.3f), C1);
+				M.Quad(a, b, c, d);
+				++Count;
+				if (Tw.Depth < 6)
+				{
+					for (int32 k = 0; k < 2; ++k)
+					{
+						const float Turn = (k == 0 ? -1.f : 1.f) * (0.3f + 0.3f * Rand(Count * 5 + k, Seed));
+						const FVector2f Dir(Tw.Dir.X * FMath::Cos(Turn) - Tw.Dir.Y * FMath::Sin(Turn), Tw.Dir.X * FMath::Sin(Turn) + Tw.Dir.Y * FMath::Cos(Turn));
+						Todo.Add({ To, Dir.GetSafeNormal(), Tw.Len * 0.8f, Tw.W * 0.75f, Tw.Depth + 1 });
+					}
+				}
+			}
+			break;
+		}
+		case ECoral::Anemone:
+		{
+			M = Rock(FVector3f(Size * 0.22f, Size * 0.22f, Size * 0.12f), Seed, 0.05f, 2);
+			for (FLinearColor& Col : M.C)
+			{
+				Col = Shade(Colour, 0.6f);
+			}
+			const int32 Arms = 48;
+			for (int32 k = 0; k < Arms; ++k)
+			{
+				const float a = 2.f * PI * k / Arms + Rand(k, Seed);
+				const float Rad = Size * 0.18f * FMath::Sqrt(Rand(k + 100, Seed));
+				const FVector3f Base(FMath::Cos(a) * Rad, FMath::Sin(a) * Rad, Size * 0.1f);
+				const FVector3f Dir = (FVector3f(FMath::Cos(a), FMath::Sin(a), 0.f) * 0.6f + FVector3f(0.f, 0.f, 1.f)).GetSafeNormal();
+				Tube(M, Base, Base + Dir * Size * (0.3f + 0.15f * Rand(k + 200, Seed)), Size * 0.018f, Size * 0.006f, 4, Colour, Tip, Rand(k, Seed + 1), 0.1f, 1.f);
+			}
+			break;
+		}
+		case ECoral::Tube:
+		{
+			const int32 Count = 3 + FMath::FloorToInt(Rand(1, Seed) * 4.f);
+			for (int32 k = 0; k < Count; ++k)
+			{
+				const float a = 2.f * PI * k / Count;
+				const FVector3f Base(FMath::Cos(a) * Size * 0.12f, FMath::Sin(a) * Size * 0.12f, 0.f);
+				const float H = Size * (0.4f + 0.6f * Rand(k + 10, Seed));
+				const FVector3f Lean(FMath::Cos(a) * H * 0.15f, FMath::Sin(a) * H * 0.15f, H);
+				Tube(M, Base, Base + Lean, Size * 0.07f, Size * 0.09f, 10, Shade(Colour, 0.7f), Colour, Rand(k, Seed), 0.f, 0.15f);
+			}
+			break;
+		}
+		case ECoral::Sponge:
+		{
+			M = Rock(FVector3f(Size * 0.45f, Size * 0.4f, Size * 0.5f), Seed, 0.18f, 3);
+			for (int32 v = 0; v < M.Num(); ++v)
+			{
+				M.P[v].Z += Size * 0.25f;
+				M.C[v] = FMath::Lerp(Shade(Colour, 0.75f), Tip, 0.3f * (1.f + Fbm(M.P[v] / (Size * 0.1f), 2, Seed)));
+				M.UV[v] = FVector2f(0.f, 0.f);
+			}
+			break;
+		}
+		case ECoral::Weed:
+		{
+			const int32 Count = 4 + FMath::FloorToInt(Rand(2, Seed) * 4.f);
+			for (int32 k = 0; k < Count; ++k)
+			{
+				FSeaMesh Plant = KelpPlant(Size * (0.4f + 0.4f * Rand(k, Seed)), 5, Rand(k + 50, Seed), Seed + k);
+				const float a = 2.f * PI * k / Count;
+				Plant.Transform(FTransform3f(FRotator3f(0.f, Rand(k + 9, Seed) * 360.f, 0.f), FVector3f(FMath::Cos(a), FMath::Sin(a), 0.f) * Size * 0.2f));
+				for (FLinearColor& Col : Plant.C)
+				{
+					Col = FMath::Lerp(Col, Colour, 0.6f);
+				}
+				M.Append(Plant);
+			}
+			break;
+		}
+		}
+		M.ComputeNormals();
+		return M;
+	}
+
+	FSeaMesh Kina(float Radius, int32 Seed)
+	{
+		FSeaMesh M = Rock(FVector3f(Radius, Radius, Radius * 0.75f), Seed, 0.05f, 2);
+		const FLinearColor Body(0.08f, 0.04f, 0.08f), Spine(0.12f, 0.05f, 0.14f);
+		for (FLinearColor& Col : M.C)
+		{
+			Col = Body;
+		}
+		FSeaMesh Dirs = IcoSphere(1);
+		for (int32 k = 0; k < Dirs.Num(); ++k)
+		{
+			const FVector3f D = Dirs.P[k];
+			if (D.Z < -0.3f)
+			{
+				continue;
+			}
+			const FVector3f Root = D * FVector3f(Radius, Radius, Radius * 0.75f);
+			Tube(M, Root, Root + D * Radius * (1.6f + 0.6f * Rand(k, Seed)), Radius * 0.07f, 0.1f, 3, Spine, Spine);
+		}
+		M.ComputeNormals();
+		return M;
+	}
+
+	FSeaMesh Crustacean(float Length, bool bCrab, const FLinearColor& Colour, int32 Seed)
+	{
+		FSeaMesh M;
+		const FLinearColor Dark = Shade(Colour, 0.55f);
+		auto Blob = [&M](const FVector3f& At, const FVector3f& Radii, const FLinearColor& Col, int32 S)
+		{
+			FSeaMesh Part = Rock(Radii, S, 0.03f, 2);
+			for (FLinearColor& C : Part.C)
+			{
+				C = Col;
+			}
+			Part.Transform(FTransform3f(At));
+			M.Append(Part);
+		};
+		if (bCrab)
+		{
+			Blob(FVector3f(0.f, 0.f, Length * 0.15f), FVector3f(Length * 0.35f, Length * 0.5f, Length * 0.14f), Colour, Seed);
+			for (int32 Side = -1; Side <= 1; Side += 2)
+			{
+				for (int32 k = 0; k < 4; ++k)
+				{
+					const float X = Length * (0.15f - 0.12f * k);
+					const FVector3f Hip(X, Side * Length * 0.4f, Length * 0.12f);
+					const FVector3f Knee = Hip + FVector3f(-Length * 0.05f, Side * Length * 0.3f, Length * 0.12f);
+					const FVector3f Foot = Knee + FVector3f(-Length * 0.05f, Side * Length * 0.15f, -Length * 0.25f);
+					Tube(M, Hip, Knee, Length * 0.035f, Length * 0.03f, 4, Colour, Colour);
+					Tube(M, Knee, Foot, Length * 0.03f, Length * 0.01f, 4, Colour, Dark);
+				}
+				// A claw.
+				const FVector3f Arm(Length * 0.3f, Side * Length * 0.35f, Length * 0.15f);
+				Tube(M, Arm, Arm + FVector3f(Length * 0.2f, Side * Length * 0.1f, 0.f), Length * 0.05f, Length * 0.06f, 5, Colour, Colour);
+				Blob(Arm + FVector3f(Length * 0.32f, Side * Length * 0.12f, 0.f), FVector3f(Length * 0.14f, Length * 0.08f, Length * 0.07f), Dark, Seed + Side);
+			}
+		}
+		else
+		{
+			// A crayfish: a spiny shell in front, a fanned tail behind, and long feelers.
+			Blob(FVector3f(Length * 0.12f, 0.f, Length * 0.1f), FVector3f(Length * 0.22f, Length * 0.12f, Length * 0.1f), Colour, Seed);
+			for (int32 k = 0; k < 5; ++k)
+			{
+				Blob(FVector3f(-Length * (0.12f + 0.09f * k), 0.f, Length * 0.08f), FVector3f(Length * 0.06f, Length * (0.1f - 0.01f * k), Length * 0.07f), k % 2 ? Colour : Dark, Seed + k);
+			}
+			for (int32 Side = -1; Side <= 1; Side += 2)
+			{
+				const FVector3f Root(Length * 0.33f, Side * Length * 0.05f, Length * 0.14f);
+				const FVector3f Mid = Root + FVector3f(Length * 0.35f, Side * Length * 0.25f, Length * 0.2f);
+				Tube(M, Root, Mid, Length * 0.025f, Length * 0.015f, 4, Colour, Colour, Rand(Side + 2, Seed), 0.f, 0.5f);
+				Tube(M, Mid, Mid + FVector3f(Length * 0.3f, Side * Length * 0.45f, -Length * 0.05f), Length * 0.015f, 0.2f, 3, Colour, Dark, Rand(Side + 2, Seed), 0.5f, 1.f);
+				for (int32 k = 0; k < 4; ++k)
+				{
+					const FVector3f Hip(Length * (0.2f - 0.07f * k), Side * Length * 0.1f, Length * 0.06f);
+					Tube(M, Hip, Hip + FVector3f(0.f, Side * Length * 0.15f, -Length * 0.08f), Length * 0.015f, Length * 0.008f, 3, Dark, Dark);
+				}
+			}
+			// The tail fan.
+			const FVector3f Fan(-Length * 0.6f, 0.f, Length * 0.05f);
+			Blob(Fan, FVector3f(Length * 0.08f, Length * 0.12f, Length * 0.02f), Dark, Seed + 9);
+		}
+		M.ComputeNormals();
+		return M;
+	}
+
+	FSeaMesh Plane(float Size, int32 Cells)
+	{
+		FSeaMesh M;
+		for (int32 y = 0; y <= Cells; ++y)
+		{
+			for (int32 x = 0; x <= Cells; ++x)
+			{
+				M.Add(FVector3f((x / static_cast<float>(Cells) - 0.5f) * Size, (y / static_cast<float>(Cells) - 0.5f) * Size, 0.f), FVector2f(x / static_cast<float>(Cells), y / static_cast<float>(Cells)));
+			}
+		}
+		for (int32 y = 0; y < Cells; ++y)
+		{
+			for (int32 x = 0; x < Cells; ++x)
+			{
+				const int32 a = y * (Cells + 1) + x, b = a + Cells + 1;
+				M.Quad(a, b, b + 1, a + 1);
+			}
+		}
+		M.ComputeNormals();
+		return M;
+	}
+}
