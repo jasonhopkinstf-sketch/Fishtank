@@ -56,7 +56,12 @@ void AFishtankGameMode::InitGame(const FString& MapName, const FString& Options,
 		OffList.ToLower().ParseIntoArray(Parts, TEXT(","));
 		for (const FString& Part : Parts)
 		{
-			Off.Add(Part.TrimStartAndEnd());
+			// An empty -FTOff= can pick up the next switch on the command line (0.2.0 showed off=-game); skip it.
+			const FString Name = Part.TrimStartAndEnd();
+			if (!Name.IsEmpty() && !Name.StartsWith(TEXT("-")))
+			{
+				Off.Add(Name);
+			}
 		}
 	}
 	FString Cam;
@@ -143,6 +148,12 @@ void AFishtankGameMode::SpawnWater()
 		// Water scatters sunlight, so shadows under the sea are soft-edged: a wide light source gives the
 		// virtual shadow maps a broad penumbra instead of hard, stepped edges on the sand.
 		L->LightSourceAngle = 4.f;
+		// Two directional lights compete for forward shading (Unreal warns on screen); the sun takes priority over
+		// the fill. Set by name, so this compiles whether or not the property is public in this engine version.
+		if (FIntProperty* Prio = FindFProperty<FIntProperty>(L->GetClass(), TEXT("ForwardShadingPriority")))
+		{
+			Prio->SetPropertyValue_InContainer(L, 1);
+		}
 		if (!IsOff(TEXT("caustics")))
 		{
 			L->SetLightFunctionMaterial(SeaMeshAsset::LoadMaterial(TEXT("M_SeaCaustics")));
@@ -263,6 +274,15 @@ void AFishtankGameMode::SpawnWater()
 	P.bOverride_LumenSceneLightingQuality = true;
 	P.LumenSceneLightingQuality = 1.5f;
 
+	// 0.2.1 colour fix. The 0.2.0 colour test showed the green cast is Lumen's bounced light lighting the
+	// volumetric fog: with Lumen off the start view is the deep teal of the 0.1.8 editor shots (mid 0,120,133),
+	// but Lumen off everywhere also turns the fish's top fins black. So Lumen stays on for rock, sand and fish,
+	// and only its light into the fog is switched off. -FTOff=foglumen puts the old look back for comparison.
+	if (IConsoleVariable* V = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Lumen.TranslucencyVolume.Enable")))
+	{
+		V->Set(IsOff(TEXT("foglumen")) ? 1 : 0, ECVF_SetByGameSetting);
+	}
+
 	// 0.1.9 test switches (see -FTOff in the header).
 	if (IsOff(TEXT("lumen")))
 	{
@@ -373,6 +393,7 @@ void AFishtankGameMode::WriteSettingsNote() const
 		TEXT("r.AntiAliasingMethod"), TEXT("r.MotionBlurQuality"), TEXT("r.SceneColorFringeQuality"), TEXT("r.BloomQuality"),
 		TEXT("r.Lumen.HardwareRayTracing"), TEXT("r.RayTracing"), TEXT("r.Substrate"), TEXT("r.LightFunctionQuality"),
 		TEXT("r.VolumetricFog.LightFunction"), TEXT("r.SkyLight.RealTimeReflectionCapture.TimeSlice"), TEXT("r.Lumen.ScreenProbeGather"),
+		TEXT("r.Lumen.TranslucencyVolume.Enable"),
 	};
 	FString Note = FString::Printf(TEXT("build=%s editor=%d rhi=%s featurelevel=%d off=%s\n"),
 #if UE_BUILD_SHIPPING

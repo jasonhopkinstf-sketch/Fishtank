@@ -10,5 +10,5 @@ Set-Location $game
 if (-not $Engine) { $Engine = Find-FishtankEngine }
 $outPath = [System.IO.Path]::GetFullPath((Join-Path $game $Out))
 New-Item -ItemType Directory -Force -Path (Split-Path $outPath) | Out-Null
-& "$Engine\Engine\Binaries\Win64\UnrealEditor.exe" "$game\Fishtank.uproject" -game -windowed -ResX=1600 -ResY=900 -ForceRes "-FTShot=$outPath" "-FTCam=$At,$Yaw,$Pitch" "-FTOff=$Off" $(if ($Hud) { '-FTHud' }) | Out-Null
+& "$Engine\Engine\Binaries\Win64\UnrealEditor.exe" "$game\Fishtank.uproject" -game -windowed -ResX=1600 -ResY=900 -ForceRes "-FTShot=$outPath" "-FTCam=$At,$Yaw,$Pitch" $(if ($Off) { "-FTOff=$Off" }) $(if ($Hud) { '-FTHud' }) | Out-Null
 if (Test-Path $outPath) { "saved $outPath" } else { 'No screenshot was saved; see game\Saved\Logs\Fishtank.log'; exit 1 }

@@ -64,7 +64,7 @@ void AFishtankHUD::DrawHUD()
 		return;
 	}
 	// Sized for the screen: everything is laid out for 1080 lines and scaled.
-	const float Scale = FMath::Max(Canvas->ClipY / 1080.f, 0.5f);
+	const float Scale = FMath::Max(Canvas->ClipY / 1080.f * 1.4f, 0.8f); // 0.2.1: text was too small on a laptop
 	if (const FSeaLayout* Layout = LayoutOf(GetWorld()))
 	{
 		if (!MapPicture)
@@ -78,7 +78,7 @@ void AFishtankHUD::DrawHUD()
 		}
 		else
 		{
-			const float Size = 270.f * Scale;
+			const float Size = 230.f * Scale;
 			DrawMap(*Layout, Canvas->ClipX - Size - 20.f * Scale, 20.f * Scale, Size, false);
 		}
 	}
@@ -156,7 +156,7 @@ void AFishtankHUD::DrawMap(const FSeaLayout& Layout, float X, float Y, float Siz
 		return FVector2D(X + (W.X - MapArea.Min.X) / Span.X * Size, Y + (MapArea.Max.Y - W.Y) / Span.Y * Size);
 	};
 	UFont* Font = bLabels ? GEngine->GetMediumFont() : GEngine->GetSmallFont();
-	const float TextScale = FMath::Max(Size / 600.f, 0.6f);
+	const float TextScale = FMath::Max(Size / 400.f, 0.9f);
 	if (bLabels)
 	{
 		for (const FSeaLandmark& L : Layout.GetLandmarks())
@@ -187,11 +187,11 @@ void AFishtankHUD::DrawMap(const FSeaLayout& Layout, float X, float Y, float Siz
 		DrawLine(A.X, A.Y, Bk.X, Bk.Y, Arrow, T);
 		DrawLine(Bk.X, Bk.Y, Tip.X, Tip.Y, Arrow, T);
 		const FString DepthText = FString::Printf(TEXT("Depth %d m"), FMath::RoundToInt(FMath::Max(0.f, -Loc.Z / 100.f)));
-		DrawText(DepthText, Ink, X, Y + Size + Size * 0.04f, GEngine->GetMediumFont(), TextScale * (bLabels ? 1.f : 1.1f));
+		DrawText(DepthText, Ink, X, Y + Size + Size * 0.04f, GEngine->GetMediumFont(), TextScale * (bLabels ? 1.f : 1.2f));
 	}
 	if (!bLabels)
 	{
-		DrawText(TEXT("M  big map"), Soft, X + Size * 0.55f, Y + Size + Size * 0.04f, GEngine->GetSmallFont(), TextScale * 1.1f);
+		DrawText(TEXT("M  big map"), Soft, X + Size * 0.5f, Y + Size + Size * 0.04f, GEngine->GetMediumFont(), TextScale);
 	}
 }
 

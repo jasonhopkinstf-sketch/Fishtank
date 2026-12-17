@@ -9,6 +9,6 @@ if (-not $exe) { 'No packaged game: run Tools\package-unattended.ps1 first.'; ex
 $outPath = [System.IO.Path]::GetFullPath((Join-Path $game $Out))
 New-Item -ItemType Directory -Force -Path (Split-Path $outPath) | Out-Null
 if (Test-Path $outPath) { Remove-Item -Force $outPath }
-$p = Start-Process -FilePath $exe.FullName -ArgumentList @('-windowed', '-ResX=1600', '-ResY=900', '-ForceRes', "-FTShot=$outPath", "-FTCam=$At,$Yaw,$Pitch", "-FTOff=$Off") -PassThru
+$p = Start-Process -FilePath $exe.FullName -ArgumentList (@('-windowed', '-ResX=1600', '-ResY=900', '-ForceRes', "-FTShot=$outPath", "-FTCam=$At,$Yaw,$Pitch") + @(if ($Off) { "-FTOff=$Off" })) -PassThru
 if (-not $p.WaitForExit(120000)) { $p.Kill(); 'The packaged game did not close within 2 minutes; stopped it.' }
 if (Test-Path $outPath) { "saved $outPath" } else { 'No screenshot was saved.'; exit 1 }

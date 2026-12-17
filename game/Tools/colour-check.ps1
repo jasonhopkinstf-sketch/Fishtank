@@ -5,6 +5,9 @@
 # the table in shots\colour\colour-check.csv.
 #   Tools\colour-check.ps1                    (all tests)
 #   Tools\colour-check.ps1 fixedexposure sky  (just those)
+# 0.2.1: the green was Lumen lighting the fog, now switched off. 'asis' is the new look; 'foglumen' puts Lumen's
+# light back into the fog (the 0.2.0 look). The target is the deep teal of the 0.1.8 editor shot, mid about 0,120,133.
+# Since 0.2.0, take these after packaging, so Lumen's data is ready in the editor too.
 param([string[]]$Only = @())
 $game = Split-Path -Parent $PSScriptRoot
 Set-Location $game
@@ -14,6 +17,7 @@ Add-Type -AssemblyName System.Drawing
 # switches one more part off.
 $tests = [ordered]@{
     asis          = ''
+    foglumen      = 'foglumen'
     fixedexposure = 'fixedexposure'
     fog           = 'fixedexposure,fog'
     volfog        = 'fixedexposure,volfog'
