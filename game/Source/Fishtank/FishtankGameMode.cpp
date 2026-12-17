@@ -15,7 +15,10 @@
 #include "FishPawn.h"
 #include "FishtankSettings.h"
 #include "GameFramework/PlayerController.h"
+#include "HAL/IConsoleManager.h"
 #include "HAL/PlatformMisc.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "SeaLife.h"
@@ -290,6 +293,7 @@ void AFishtankGameMode::Tick(float Dt)
 	}
 	if (ShotStage == 0 && Clock > 8.f)
 	{
+		WriteSettingsNote();
 		FScreenshotRequest::RequestScreenshot(ShotPath, false, false);
 		ShotStage = 1;
 	}
@@ -298,4 +302,53 @@ void AFishtankGameMode::Tick(float Dt)
 		ShotStage = 2;
 		FPlatformMisc::RequestExit(false, TEXT("Fishtank screenshot taken"));
 	}
+}
+
+void AFishtankGameMode::EndPlay(const EEndPlayReason::Type Reason)
+{
+	Super::EndPlay(Reason);
+	// 0.1.8: the packaged game's window closed but the program stayed running for 20 to 90 seconds. Nothing is saved
+	// on the way out, so when a player quits, the program ends at once. The editor itself is never ended this way.
+	if (Reason == EEndPlayReason::Quit && !GIsEditor)
+	{
+		FPlatformMisc::RequestExit(true, TEXT("Fishtank quit"));
+	}
+}
+
+void AFishtankGameMode::WriteSettingsNote() const
+{
+	static const TCHAR* Names[] = {
+		TEXT("sg.ResolutionQuality"), TEXT("sg.ViewDistanceQuality"), TEXT("sg.ShadowQuality"), TEXT("sg.GlobalIlluminationQuality"),
+		TEXT("sg.ReflectionQuality"), TEXT("sg.PostProcessQuality"), TEXT("sg.TextureQuality"), TEXT("sg.EffectsQuality"),
+		TEXT("sg.FoliageQuality"), TEXT("sg.ShadingQuality"), TEXT("r.ScreenPercentage"), TEXT("r.DynamicGlobalIlluminationMethod"),
+		TEXT("r.ReflectionMethod"), TEXT("r.Lumen.DiffuseIndirect.Allow"), TEXT("r.Lumen.TraceMeshSDFs"), TEXT("r.DistanceFields"),
+		TEXT("r.Nanite"), TEXT("r.Shadow.Virtual.Enable"), TEXT("r.VolumetricFog"), TEXT("r.VolumetricFog.GridPixelSize"),
+		TEXT("r.VolumetricFog.GridSizeZ"), TEXT("r.VolumetricFog.HistoryWeight"), TEXT("r.Fog"), TEXT("r.EyeAdaptationQuality"),
+		TEXT("r.DefaultFeature.AutoExposure"), TEXT("r.DefaultFeature.AutoExposure.ExtendDefaultLuminanceRange"),
+		TEXT("r.Tonemapper.Quality"), TEXT("r.HDR.EnableHDROutput"), TEXT("r.SkyLight.RealTimeReflectionCapture"),
+		TEXT("r.AntiAliasingMethod"), TEXT("r.MotionBlurQuality"), TEXT("r.SceneColorFringeQuality"), TEXT("r.BloomQuality"),
+	};
+	FString Note = FString::Printf(TEXT("build=%s editor=%d\n"),
+#if UE_BUILD_SHIPPING
+		TEXT("Shipping"),
+#elif UE_BUILD_DEVELOPMENT
+		TEXT("Development"),
+#else
+		TEXT("Other"),
+#endif
+		GIsEditor ? 1 : 0);
+	for (const TCHAR* Name : Names)
+	{
+		IConsoleVariable* V = IConsoleManager::Get().FindConsoleVariable(Name);
+		Note += FString::Printf(TEXT("%s=%s\n"), Name, V ? *V->GetString() : TEXT("(none)"));
+	}
+	if (WaterFog)
+	{
+		Note += FString::Printf(TEXT("fog.volumetric=%d fog.density=%.4f\n"), WaterFog->bEnableVolumetricFog ? 1 : 0, WaterFog->FogDensity);
+	}
+	if (Post)
+	{
+		Note += FString::Printf(TEXT("exposure.bias=%.3f\n"), Post->Settings.AutoExposureBias);
+	}
+	FFileHelper::SaveStringToFile(Note, *FPaths::ChangeExtension(ShotPath, TEXT("txt")));
 }

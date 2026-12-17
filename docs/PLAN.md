@@ -37,6 +37,8 @@ Builds on Ernest (17 Dec, Unreal 5.8):
 - Fixes for the seventh build (0.1.6): the sun is treated as a wide light (4 degrees) so shadows on the sand have soft edges, as they do under water; each foot of an arch flares into a smooth skirt where it meets the sand instead of sharp shards; fins have a closed rim between their two faces; the sea floor's noise grid is turned off the world axes so the wall doesn't look blocky; fish have less sheen so their colours show.
 - Seventh build (0.1.6): built cleanly, brightness unchanged. Fins no longer streak but looked like square slabs; distant shadows are soft, the lagoon boulders' still hard; the wall's grid is gone; the arch foot flares but meets the sand in a zigzag; the player fish was still pale.
 - 0.1.7: a Windows download. `Tools\package-unattended.ps1` packages a Shipping build and zips it as `Fishtank-windows-<version>.zip` for the GitHub release, which Maijel offers. Also: fins taper to a third of their thickness at the tips, the arch foot loses most of its noise near the sand, and the reef snapper (the fish you are) has deeper colours.
+  - 0.1.7 result on Ernest: clean; brightness as 0.1.6. Fins taper, the fish is pink-red, arch feet mostly smooth; top fin still very dark, tail tips break up slightly, boulder shadows still hard. The packaged game looked brighter and milky green (147 to 175 against 139), kept running 20 to 90 s after its window closed, and the zip held a 222 MB debug file.
+- 0.1.8: the zip leaves out debug files; quitting ends the program at once; each screenshot writes its render settings to a .txt beside it, and `Tools\shot-packaged.ps1` takes the same picture from the packaged game, to find why it looks different; fin tips a little thicker.
 
 ## Next: Maijel accounts (0.2)
 

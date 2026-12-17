@@ -23,12 +23,15 @@ public:
 	virtual void StartPlay() override;
 	virtual void RestartPlayer(AController* NewPlayer) override;
 	virtual void Tick(float DeltaSeconds) override;
+	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 
 private:
 	void SpawnWater();
 	void DressPlayer(AFishPawn* Pawn);
 	/** Light from the water around dims with depth: set from how deep the camera is. */
 	void SetDepthLight();
+	/** With a screenshot, writes the render settings beside it, so a packaged run can be compared with the editor's. */
+	void WriteSettingsNote() const;
 
 	UPROPERTY()
 	TObjectPtr<USkyLightComponent> SkyLight;
