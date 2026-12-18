@@ -64,6 +64,8 @@ private:
 	TSet<FString> Off;
 	/** 0.2.1 frame-rate tests: console settings from -FTCvars="name=value;name=value", applied at start. */
 	TArray<TPair<FString, FString>> TestCvars;
+	/** 0.2.2: the sun's width in degrees; -FTSunAngle=x overrides it for tests. */
+	float SunAngle = 1.f;
 	bool IsOff(const TCHAR* Part) const { return Off.Contains(Part); }
 	float Clock = 0.f;
 	int32 ShotStage = 0;

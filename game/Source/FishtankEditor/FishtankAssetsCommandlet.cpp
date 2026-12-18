@@ -133,9 +133,28 @@ namespace
 	// Shared bits of HLSL: cheap smooth patterns from sines, so no textures are needed yet.
 	const TCHAR* RockCode = TEXT(R"(
 float3 p = Pos / 100.0;
-float a = sin(p.x * 1.7 + sin(p.y * 2.3)) * sin(p.y * 1.9 + sin(p.z * 2.9)) * sin(p.z * 2.1 + sin(p.x * 1.3));
-float b = sin(p.x * 7.1 + p.z * 3.3) * sin(p.y * 6.7 - p.x * 2.1) * sin(p.z * 7.9 + p.y * 1.7);
-float t = 0.5 + 0.5 * (0.7 * a + 0.3 * b);
+// Two octaves of value noise on a grid turned off the world axes (as the floor). 0.2.1 used products of sines,
+// which the 0.2.2 close-up tests showed as a regular diamond checker on the reef.
+float3x3 turn = float3x3(0.8, 0.36, -0.48, -0.6, 0.48, -0.64, 0.0, 0.8, 0.6);
+float3 pr = mul(turn, p);
+float nz[2];
+[unroll] for (int o = 0; o < 2; o++)
+{
+	float3 q = (o == 0 ? pr * 1.4 : mul(turn, pr) * 4.3) + (o == 0 ? float3(3.1, 7.7, 1.9) : float3(11.3, 2.9, 6.1));
+	float3 i = floor(q);
+	float3 f = frac(q);
+	f = f * f * (3.0 - 2.0 * f);
+	float v = 0.0;
+	[unroll] for (int k = 0; k < 8; k++)
+	{
+		float3 c = float3(k & 1, (k >> 1) & 1, (k >> 2) & 1);
+		float h = frac(sin(dot(i + c, float3(127.1, 311.7, 74.7))) * 43758.5453);
+		float3 w = lerp(1.0 - f, f, c);
+		v += h * w.x * w.y * w.z;
+	}
+	nz[o] = v;
+}
+float t = saturate(0.7 * nz[0] + 0.3 * nz[1]);
 float3 c = lerp(float3(0.13, 0.12, 0.11), float3(0.33, 0.3, 0.26), t);
 float up = saturate(Nrm.z);
 float patch = saturate((0.5 + 0.5 * sin(p.x * 0.9 + cos(p.y * 1.1) * 2.0) * sin(p.y * 0.7 + p.z * 0.5)) * 1.6 - 0.3);
@@ -180,9 +199,10 @@ float phase = p.y * 7.0 + sin(p.x * 1.3) * 2.0 + nz[0] * 3.0;
 float fade = saturate((45.0 - length(Rel) / 100.0) / 25.0);
 float ripple = sin(phase) * fade;
 // Damp sand is mid-bright, not white: the old 0.5 to 0.68 washed out under the sun and the caustics.
-float3 sand = lerp(float3(0.34, 0.3, 0.22), float3(0.58, 0.53, 0.4), saturate(0.5 + ripple * 0.3 + (nz[1] - 0.5) * 0.6));
-float3 rock = lerp(float3(0.13, 0.12, 0.11), float3(0.32, 0.29, 0.25), smoothstep(0.25, 0.75, n));
-rock = lerp(rock, float3(0.5, 0.26, 0.4), saturate(Nrm.z) * 0.3 * smoothstep(0.4, 0.7, nz[1]));
+float3 sand = lerp(float3(0.34, 0.3, 0.22), float3(0.58, 0.53, 0.4), saturate(0.5 + ripple * 0.3 + (n - 0.5) * 0.4 + (nz[1] - 0.5) * 0.2));
+// A gentle ramp: a steep one showed the noise's turned grid as a diamond checker up close (0.2.2 tests).
+float3 rock = lerp(float3(0.13, 0.12, 0.11), float3(0.32, 0.29, 0.25), smoothstep(0.05, 0.95, n));
+rock = lerp(rock, float3(0.5, 0.26, 0.4), saturate(Nrm.z) * 0.3 * smoothstep(0.3, 0.8, nz[1]));
 // Noise along the edge where sand meets rock, so it isn't a straight hard line.
 float s = smoothstep(0.2, 0.8, Sand.r + (n - 0.5) * 0.3);
 Rough = lerp(0.8, 0.95, s);

@@ -64,6 +64,8 @@ void AFishtankGameMode::InitGame(const FString& MapName, const FString& Options,
 			}
 		}
 	}
+	FParse::Value(FCommandLine::Get(), TEXT("FTSunAngle="), SunAngle);
+	SunAngle = FMath::Clamp(SunAngle, 0.f, 10.f);
 	FString CvarList;
 	if (FParse::Value(FCommandLine::Get(), TEXT("FTCvars="), CvarList, false) && !CvarList.StartsWith(TEXT("-")))
 	{
@@ -189,9 +191,11 @@ void AFishtankGameMode::SpawnWater()
 		L->SetVolumetricScatteringIntensity(2.5f);
 		L->bCastVolumetricShadow = true;
 		L->SetDynamicShadowDistanceMovableLight(9000.f);
-		// Water scatters sunlight, so shadows under the sea are soft-edged: a wide light source gives the
-		// virtual shadow maps a broad penumbra instead of hard, stepped edges on the sand.
-		L->LightSourceAngle = 4.f;
+		// How wide the sun is, which sets how soft its shadows are. 0.1.x used 4 degrees for soft underwater
+		// shadows, but the 0.2.2 tests showed dark saw-edged patches on open sand that went away only with
+		// the virtual shadow maps off: their ray-marched soft shadows search a wider cone the wider the sun,
+		// and on the bumpy floor that cone finds the floor itself. 1 degree (0.5 is the real sun).
+		L->LightSourceAngle = SunAngle;
 		// Two directional lights compete for forward shading (Unreal warns on screen); the sun takes priority over
 		// the fill. Set by name, so this compiles whether or not the property is public in this engine version.
 		if (FIntProperty* Prio = FindFProperty<FIntProperty>(L->GetClass(), TEXT("ForwardShadingPriority")))
@@ -479,6 +483,7 @@ void AFishtankGameMode::WriteSettingsNote() const
 		Note += FString::Printf(TEXT("fps.avg=%.1f fps.low1pct=%.1f frames=%d\n"), Sorted.Num() / FMath::Max(Sum, 0.001f), 1.f / FMath::Max(Slow, 0.0001f), Sorted.Num());
 	}
 	Note += FString::Printf(TEXT("gpu=%s\n"), *FPlatformMisc::GetPrimaryGPUBrand());
+	Note += FString::Printf(TEXT("sun.angle=%.2f\n"), SunAngle);
 	for (const TPair<FString, FString>& C : TestCvars)
 	{
 		Note += FString::Printf(TEXT("cvar %s=%s\n"), *C.Key, *C.Value);
