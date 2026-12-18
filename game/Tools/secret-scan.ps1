@@ -27,9 +27,14 @@ try {
     "secret check: $($paks.Count) pak file(s), $($files.Count) text file(s)"
     # A key whose name says secret, password, token or api key, set to a value of 8 or more characters.
     $pattern = '(?i)\b([A-Za-z0-9_.]*(secret|password|passwd|token|api_?key|private_?key)[A-Za-z0-9_.]*)\s*[=:]\s*"?([^"\s;,)]{8,})'
+    # Key names checked by hand and known to hold no secret. Keep this list short and give each a reason.
+    #   CommandLineOAuthSecretOverride: in Epic's BaseEngine.ini, inside the Cloud=(...) build-cache line; its value
+    #   is the name of a command-line switch, not a secret (checked on Ernest, 0.2.6).
+    $known = @('CommandLineOAuthSecretOverride')
     $hits = foreach ($f in $files) {
         Select-String -Path $f.FullName -Pattern $pattern -AllMatches -ErrorAction SilentlyContinue | ForEach-Object {
             $name = $_.Matches[0].Groups[1].Value
+            if ($known -contains $name) { return }
             $where = $f.FullName.Replace($work, '<pak>').Replace($Staged, '<staged>')
             "$where : $name (value hidden)"
         }
