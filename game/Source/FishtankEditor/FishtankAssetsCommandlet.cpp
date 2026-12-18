@@ -88,8 +88,8 @@ namespace
 		return P;
 	}
 
-	/** An HLSL node: Inputs are (name, expression); extra outputs are float. */
-	UMaterialExpressionCustom* Custom(UMaterial* M, const FString& Code, ECustomMaterialOutputType Type, const TArray<TPair<FString, UMaterialExpression*>>& Inputs, const TArray<FString>& Extra = {}, int32 Y = 0)
+	/** An HLSL node: Inputs are (name, expression); extra outputs are (name, type). */
+	UMaterialExpressionCustom* Custom(UMaterial* M, const FString& Code, ECustomMaterialOutputType Type, const TArray<TPair<FString, UMaterialExpression*>>& Inputs, const TArray<TPair<FString, ECustomMaterialOutputType>>& Extra = {}, int32 Y = 0)
 	{
 		UMaterialExpressionCustom* C = Node<UMaterialExpressionCustom>(M, -400, Y);
 		C->Code = Code;
@@ -101,11 +101,11 @@ namespace
 			Slot.InputName = FName(*In.Key);
 		}
 		C->AdditionalOutputs.Reset();
-		for (const FString& Out : Extra)
+		for (const TPair<FString, ECustomMaterialOutputType>& Out : Extra)
 		{
 			FCustomOutput& Slot = C->AdditionalOutputs.AddDefaulted_GetRef();
-			Slot.OutputName = FName(*Out);
-			Slot.OutputType = CMOT_Float1;
+			Slot.OutputName = FName(*Out.Key);
+			Slot.OutputType = Out.Value;
 		}
 		C->PostEditChange();
 		for (const TPair<FString, UMaterialExpression*>& In : Inputs)
@@ -174,12 +174,21 @@ float nz[2];
 	nz[o] = v;
 }
 float n = 0.65 * nz[0] + 0.35 * nz[1];
-float ripple = 0.5 + 0.5 * sin(p.y * 7.0 + sin(p.x * 1.3) * 2.0 + nz[0] * 3.0);
-float3 sand = lerp(float3(0.5, 0.45, 0.33), float3(0.68, 0.62, 0.48), ripple * 0.5 + nz[1] * 0.35);
+// Ripples: crests about 0.9 m apart running across the bay, bent by the noise. They fade out from 20 m to
+// 45 m away, before one ripple gets down to a few pixels and starts to shimmer.
+float phase = p.y * 7.0 + sin(p.x * 1.3) * 2.0 + nz[0] * 3.0;
+float fade = saturate((45.0 - length(Rel) / 100.0) / 25.0);
+float ripple = sin(phase) * fade;
+// Damp sand is mid-bright, not white: the old 0.5 to 0.68 washed out under the sun and the caustics.
+float3 sand = lerp(float3(0.34, 0.3, 0.22), float3(0.58, 0.53, 0.4), saturate(0.5 + ripple * 0.3 + (nz[1] - 0.5) * 0.6));
 float3 rock = lerp(float3(0.13, 0.12, 0.11), float3(0.32, 0.29, 0.25), smoothstep(0.25, 0.75, n));
 rock = lerp(rock, float3(0.5, 0.26, 0.4), saturate(Nrm.z) * 0.3 * smoothstep(0.4, 0.7, nz[1]));
-float s = smoothstep(0.2, 0.8, Sand.r);
+// Noise along the edge where sand meets rock, so it isn't a straight hard line.
+float s = smoothstep(0.2, 0.8, Sand.r + (n - 0.5) * 0.3);
 Rough = lerp(0.8, 0.95, s);
+// The ripples' slope (about 2.5 cm high), so they catch the light and not only change colour. World space.
+float2 g = cos(phase) * fade * float2(2.6 * cos(p.x * 1.3), 7.0) * 0.025;
+N = normalize(Nrm - float3(g, 0.0) * s);
 return lerp(rock, sand, s);
 )");
 
@@ -255,14 +264,26 @@ return c;
 		UMaterial* M = FreshMaterial(Name);
 		M->TwoSided = bTwoSided;
 		TArray<TPair<FString, UMaterialExpression*>> In = { FPin(TEXT("Pos"), WorldPos(M, false)), FPin(TEXT("Nrm"), Node<UMaterialExpressionVertexNormalWS>(M, -900, 200)) };
+		TArray<TPair<FString, ECustomMaterialOutputType>> Out;
+		Out.Emplace(TEXT("Rough"), CMOT_Float1);
 		if (SandInput)
 		{
-			// The floor's vertex colour: red is how sandy it is.
+			// The floor's vertex colour: red is how sandy it is. Where the camera is from here, for fading the ripples with distance.
 			In.Add(FPin(SandInput, Node<UMaterialExpressionVertexColor>(M, -900, 400)));
+			UMaterialExpressionWorldPosition* Rel = Node<UMaterialExpressionWorldPosition>(M, -900, 500);
+			Rel->WorldPositionShaderOffset = WPT_CameraRelative;
+			In.Add(FPin(TEXT("Rel"), Rel));
+			// The floor also bends its normal for the sand ripples, in world space.
+			Out.Emplace(TEXT("N"), CMOT_Float3);
+			M->bTangentSpaceNormal = false;
 		}
-		UMaterialExpressionCustom* C = Custom(M, Code, CMOT_Float3, In, { TEXT("Rough") });
+		UMaterialExpressionCustom* C = Custom(M, Code, CMOT_Float3, In, Out);
 		UMaterialEditingLibrary::ConnectMaterialProperty(C, TEXT(""), MP_BaseColor);
 		UMaterialEditingLibrary::ConnectMaterialProperty(C, TEXT("Rough"), MP_Roughness);
+		if (SandInput)
+		{
+			UMaterialEditingLibrary::ConnectMaterialProperty(C, TEXT("N"), MP_Normal);
+		}
 		return M;
 	}
 

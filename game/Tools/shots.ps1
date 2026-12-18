@@ -9,7 +9,7 @@ $spots = [ordered]@{
     lagoon  = @('-45,-12,-11', 90, -5)    # the small arch in the lagoon
     cave    = @('71,-55,-5', 90, -8)      # the mouth of the swim-through at the east point
     arch    = @('28,41,-12', 90, -5)      # the arch outside the reef
-    wreck   = @('-30,57,-16', 90, -12)    # the scow on the outer slope
+    wreck   = @('-30,55,-15', 90, -22)    # the scow on the outer slope, from 3 m above the sand 20 m up-slope
     sharks  = @('5,52,-15', 90, -3)       # the outer slope, where the reef sharks patrol
     dropoff = @('0,116,-40', 270, -4)     # out past the drop-off, looking back up the wall where the sharks are
 }
