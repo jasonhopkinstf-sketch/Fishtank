@@ -1080,8 +1080,9 @@ namespace SeaShapes
 					const FVector3f Hip(X, Side * Length * 0.4f, Length * 0.12f);
 					const FVector3f Knee = Hip + FVector3f(-Length * 0.05f, Side * Length * 0.3f, Length * 0.12f);
 					const FVector3f Foot = Knee + FVector3f(-Length * 0.05f, Side * Length * 0.15f, -Length * 0.25f);
-					Tube(M, Hip, Knee, Length * 0.035f, Length * 0.03f, 4, Colour, Colour);
-					Tube(M, Knee, Foot, Length * 0.03f, Length * 0.01f, 4, Colour, Dark);
+					// 0.2.4: the legs sway (more at the foot) so a walking crab's legs move.
+					Tube(M, Hip, Knee, Length * 0.035f, Length * 0.03f, 4, Colour, Colour, 0.f, 0.f, 0.5f);
+					Tube(M, Knee, Foot, Length * 0.03f, Length * 0.01f, 4, Colour, Dark, 0.f, 0.5f, 1.f);
 				}
 				// A claw.
 				const FVector3f Arm(Length * 0.3f, Side * Length * 0.35f, Length * 0.15f);
@@ -1112,6 +1113,76 @@ namespace SeaShapes
 			// The tail fan.
 			const FVector3f Fan(-Length * 0.6f, 0.f, Length * 0.05f);
 			Blob(Fan, FVector3f(Length * 0.08f, Length * 0.12f, Length * 0.02f), Dark, Seed + 9);
+		}
+		M.ComputeNormals();
+		return M;
+	}
+
+	FSeaMesh Octopus(float Span, const FLinearColor& Colour, int32 Seed)
+	{
+		FSeaMesh M;
+		const FLinearColor Dark = Shade(Colour, 0.6f), Pale = Shade(Colour, 1.35f);
+		auto Blob = [&M](const FVector3f& At, const FVector3f& Radii, const FLinearColor& Col, int32 S)
+		{
+			FSeaMesh Part = Rock(Radii, S, 0.06f, 2);
+			for (int32 k = 0; k < Part.C.Num(); ++k)
+			{
+				// Mottled: a little lighter or darker here and there.
+				Part.C[k] = Shade(Col, 0.8f + 0.4f * Rand(k, S));
+			}
+			Part.Transform(FTransform3f(At));
+			M.Append(Part);
+		};
+		// The mantle (the bag behind the eyes) sits up and back; the arms spread from under the eyes.
+		Blob(FVector3f(-Span * 0.12f, 0.f, Span * 0.16f), FVector3f(Span * 0.17f, Span * 0.13f, Span * 0.12f), Colour, Seed);
+		Blob(FVector3f(Span * 0.03f, 0.f, Span * 0.07f), FVector3f(Span * 0.09f, Span * 0.1f, Span * 0.06f), Colour, Seed + 1);
+		for (int32 Side = -1; Side <= 1; Side += 2)
+		{
+			Blob(FVector3f(Span * 0.05f, Side * Span * 0.06f, Span * 0.11f), FVector3f(Span * 0.025f), Pale, Seed + 2 + Side);
+		}
+		// Eight arms, each curling as it goes, in three pieces that sway more towards the tip.
+		for (int32 a = 0; a < 8; ++a)
+		{
+			float Dir = 2.f * PI * (a + 0.5f) / 8.f + (Rand(a, Seed) - 0.5f) * 0.4f;
+			const float Curl = (Rand(a + 10, Seed) - 0.5f) * 1.2f;
+			FVector3f At(Span * 0.03f + FMath::Cos(Dir) * Span * 0.06f, FMath::Sin(Dir) * Span * 0.06f, Span * 0.04f);
+			float Thick = Span * 0.035f;
+			const float Reach = Span * (0.36f + 0.1f * Rand(a + 20, Seed));
+			for (int32 k = 0; k < 3; ++k)
+			{
+				Dir += Curl * (0.3f + 0.4f * k);
+				const float Len = Reach * (k == 0 ? 0.4f : (k == 1 ? 0.35f : 0.25f));
+				const FVector3f To = At + FVector3f(FMath::Cos(Dir) * Len, FMath::Sin(Dir) * Len, k == 2 ? Span * 0.03f : -At.Z * 0.6f);
+				const float Next = Thick * 0.55f;
+				Tube(M, At, To, Thick, Next, 5, k == 0 ? Colour : Dark, Dark, 0.f, k / 3.f, (k + 1) / 3.f);
+				At = To;
+				Thick = Next;
+			}
+		}
+		M.ComputeNormals();
+		return M;
+	}
+
+	FSeaMesh SeaStar(float Span, const FLinearColor& Colour, int32 Seed)
+	{
+		FSeaMesh M;
+		const FLinearColor Tip = Shade(Colour, 0.7f);
+		FSeaMesh Disc = Rock(FVector3f(Span * 0.12f, Span * 0.12f, Span * 0.05f), Seed, 0.05f, 2);
+		for (FLinearColor& C : Disc.C)
+		{
+			C = Colour;
+		}
+		Disc.Transform(FTransform3f(FVector3f(0.f, 0.f, Span * 0.04f)));
+		M.Append(Disc);
+		for (int32 a = 0; a < 5; ++a)
+		{
+			const float Dir = 2.f * PI * a / 5.f + (Rand(a, Seed) - 0.5f) * 0.25f;
+			const float Bend = (Rand(a + 5, Seed) - 0.5f) * 0.5f;
+			const FVector3f Root(FMath::Cos(Dir) * Span * 0.08f, FMath::Sin(Dir) * Span * 0.08f, Span * 0.04f);
+			const FVector3f Mid = Root + FVector3f(FMath::Cos(Dir) * Span * 0.2f, FMath::Sin(Dir) * Span * 0.2f, -Span * 0.01f);
+			const FVector3f End = Mid + FVector3f(FMath::Cos(Dir + Bend) * Span * 0.2f, FMath::Sin(Dir + Bend) * Span * 0.2f, -Span * 0.015f);
+			Tube(M, Root, Mid, Span * 0.07f, Span * 0.045f, 5, Colour, Colour);
+			Tube(M, Mid, End, Span * 0.045f, Span * 0.012f, 5, Colour, Tip);
 		}
 		M.ComputeNormals();
 		return M;

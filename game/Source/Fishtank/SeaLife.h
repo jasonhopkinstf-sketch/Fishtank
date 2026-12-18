@@ -22,6 +22,10 @@ public:
 	void Build(const FSeaLayout& Layout);
 	/** How many fish swim in the cove (for the settings note). */
 	int32 CountFish() const;
+	/** 0.2.4: for the crabs and octopus on the bottom: where the big hunters are, and where fish were caught lately. */
+	const TArray<FVector>& GetBigHunterSpots() const { return BigHunterSpots; }
+	/** Where a fish was caught in the last 20 seconds (W: the game time it happened). */
+	const TArray<FVector4>& GetRecentCatches() const { return RecentCatches; }
 	virtual void Tick(float DeltaSeconds) override;
 
 private:
@@ -66,6 +70,8 @@ private:
 	const FSeaLayout* Layout = nullptr; // owned by the game mode, which outlives this
 	TArray<FSwarm> Swarms;
 	TArray<FVector> HunterSpots;        // where hunters are this frame
+	TArray<FVector> BigHunterSpots;     // 0.2.4: hunters a metre or longer
+	TArray<FVector4> RecentCatches;     // 0.2.4: catches in the last 20 s, W the time
 	FVector PlayerSpot = FVector(1e9);
 	FVector LastPlayerSpot = FVector(1e9);
 	float PlayerSpeed = 0.f;

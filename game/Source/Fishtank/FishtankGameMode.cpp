@@ -24,6 +24,7 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "SeaLife.h"
+#include "SeaCrawlers.h"
 #include "SeaMeshAsset.h"
 #include "SeaWorld.h"
 #include "UnrealClient.h"
@@ -106,6 +107,12 @@ void AFishtankGameMode::StartPlay()
 		{
 			Life = World->SpawnActor<ASeaLife>();
 			Life->Build(Layout);
+		}
+		// 0.2.4: crabs, crayfish, octopus and sea stars on the bottom (-FTOff=crawlers leaves them out).
+		if (!IsOff(TEXT("crawlers")))
+		{
+			Crawlers = World->SpawnActor<ASeaCrawlers>();
+			Crawlers->Build(Layout, Life);
 		}
 	}
 	SpawnWater();
@@ -525,6 +532,10 @@ void AFishtankGameMode::WriteSettingsNote() const
 	if (Life)
 	{
 		Note += FString::Printf(TEXT("fish=%d\n"), Life->CountFish());
+	}
+	if (Crawlers)
+	{
+		Note += FString::Printf(TEXT("crawlers=%d\n"), Crawlers->CountCrawlers());
 	}
 	if (FrameTimes.Num() > 0)
 	{

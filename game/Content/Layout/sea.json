@@ -135,6 +135,30 @@
     { "species": "needle_barracuda", "count": 3, "around": [-55, 30, 25], "depth": [5, 14] }
   ],
 
+  "crawlers": [
+    { "kind": "crab", "about": "Crabs on the sand flats", "around": [0, -40, 45], "count": 45, "size": [0.08, 0.18],
+      "colours": [[0.9, 0.75, 0.55], [0.85, 0.5, 0.35], [0.6, 0.55, 0.85]] },
+    { "kind": "crab", "about": "Crabs round the lagoon bommies", "around": [-40, -5, 22], "count": 30, "size": [0.08, 0.16],
+      "colours": [[0.85, 0.5, 0.35], [0.95, 0.4, 0.3]] },
+    { "kind": "crab", "about": "Crabs by the wreck", "around": [-30, 75, 18], "count": 20, "size": [0.1, 0.2],
+      "colours": [[0.6, 0.55, 0.85], [0.85, 0.5, 0.35]] },
+    { "kind": "crayfish", "about": "Crayfish under the reef edge, west", "around": [-60, 37, 20], "count": 12, "size": [0.25, 0.45],
+      "colours": [[0.75, 0.3, 0.2], [0.85, 0.45, 0.2]] },
+    { "kind": "crayfish", "about": "Crayfish under the reef edge, east", "around": [30, 34, 25], "count": 14, "size": [0.25, 0.45],
+      "colours": [[0.75, 0.3, 0.2], [0.85, 0.45, 0.2]] },
+    { "kind": "crayfish", "about": "Crayfish at the foot of the drop-off", "around": [0, 100, 40], "count": 10, "size": [0.3, 0.5],
+      "colours": [[0.75, 0.3, 0.2]] },
+    { "kind": "octopus", "about": "Octopus on the lagoon bommies", "around": [-40, -5, 18], "count": 2, "size": [0.6, 0.9],
+      "colours": [[0.55, 0.42, 0.3], [0.45, 0.38, 0.33]] },
+    { "kind": "octopus", "about": "Octopus on the outer reef", "around": [10, 36, 40], "count": 3, "size": [0.7, 1.1],
+      "colours": [[0.55, 0.42, 0.3], [0.5, 0.35, 0.4]] },
+    { "kind": "octopus", "about": "Octopus at the wreck", "around": [-30, 75, 15], "count": 2, "size": [0.7, 1.0],
+      "colours": [[0.45, 0.38, 0.33]] },
+    { "kind": "star", "about": "Sea stars on the sand", "around": [0, -30, 60], "count": 35, "size": [0.12, 0.3],
+      "colours": [[0.95, 0.45, 0.15], [0.75, 0.2, 0.45], [0.9, 0.25, 0.2], [0.3, 0.35, 0.8]] },
+    { "kind": "star", "about": "Sea stars on the reef", "around": [0, 36, 80], "count": 30, "size": [0.12, 0.28],
+      "colours": [[0.95, 0.45, 0.15], [0.75, 0.2, 0.45], [0.9, 0.8, 0.2]] }
+  ],
   "features": [
     { "type": "rocks", "about": "West point boulders", "line": [[-96, -95], [-92, -40], [-88, 0], [-78, 15]], "count": 70, "size": [1.5, 5], "squash": 0.75, "jitter": 8, "seed": 11 },
     { "type": "rocks", "about": "East point boulders", "line": [[96, -95], [92, -40], [88, 0], [76, 15]], "count": 70, "size": [1.5, 5], "squash": 0.75, "jitter": 8, "seed": 12 },
@@ -169,10 +193,6 @@
     { "type": "coral", "about": "Anemones round the wreck", "around": [-30, 75, 14], "count": 40, "size": [0.3, 0.9],
       "kinds": ["anemone", "sponge", "tube"], "colours": [[0.95, 0.6, 0.75], [0.7, 0.9, 0.5], [1.0, 0.8, 0.45]], "seed": 31 },
     { "type": "kina", "about": "Urchins among the boulders", "line": [[-88, -60], [-84, -10], [84, -10], [88, -60]], "count": 90, "size": [0.12, 0.25], "jitter": 9, "seed": 32 },
-    { "type": "kina", "about": "Urchins on the reef", "line": [[-100, 32], [-40, 38], [30, 34], [100, 29]], "count": 70, "size": [0.12, 0.22], "jitter": 6, "seed": 33 },
-    { "type": "crustaceans", "about": "Crayfish under the reef edge", "line": [[-100, 38], [-40, 44], [20, 42], [100, 36]], "count": 30, "size": [0.25, 0.45], "jitter": 3,
-      "colours": [[0.75, 0.3, 0.2], [0.85, 0.45, 0.2]], "seed": 34 },
-    { "type": "crustaceans", "about": "Crabs on the sand", "label": "Sand flats", "around": [0, -40, 50], "count": 25, "size": [0.08, 0.18], "crab": true,
-      "colours": [[0.9, 0.75, 0.55], [0.85, 0.5, 0.35], [0.6, 0.55, 0.85]], "seed": 35 }
+    { "type": "kina", "about": "Urchins on the reef", "line": [[-100, 32], [-40, 38], [30, 34], [100, 29]], "count": 70, "size": [0.12, 0.22], "jitter": 6, "seed": 33 }
   ]
 }

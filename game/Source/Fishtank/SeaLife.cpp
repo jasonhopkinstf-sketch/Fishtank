@@ -165,16 +165,24 @@ void ASeaLife::Tick(float Dt)
 		}
 	}
 	HunterSpots.Reset();
+	BigHunterSpots.Reset();
 	for (const FSwarm& S : Swarms)
 	{
 		if (S.bHunter)
 		{
+			const bool bBig = S.Species.Look.Length >= 100.f;
 			for (const FFish& F : S.Fish)
 			{
 				HunterSpots.Add(F.P);
+				if (bBig && F.Gone <= 0.f)
+				{
+					BigHunterSpots.Add(F.P);
+				}
 			}
 		}
 	}
+	const float Now = GetWorld()->GetTimeSeconds();
+	RecentCatches.RemoveAll([Now](const FVector4& C) { return Now - C.W > 20.0; });
 	for (int32 k = 0; k < Swarms.Num(); ++k)
 	{
 		StepSwarm(Swarms[k], Dt, k);
@@ -352,6 +360,7 @@ void ASeaLife::StepSwarm(FSwarm& S, float Dt, int32 SwarmIndex)
 					FFish& Caught = Swarms[Target->Swarm].Fish[Target->Fish];
 					Caught.Gone = 25.f + 20.f * SeaNoise::Rand(Target->Fish + Frame, Target->Swarm);
 					F.Full = 30.f + 30.f * SeaNoise::Rand(i + Frame, SwarmIndex);
+					RecentCatches.Add(FVector4(Caught.P, Time));
 				}
 			}
 			// 0.2.3: swim fast near a big hunter and some come for a close look, then turn away.

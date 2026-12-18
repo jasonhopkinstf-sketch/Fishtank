@@ -92,6 +92,10 @@ namespace SeaShapes
 	FISHTANK_API FSeaMesh Kina(float Radius, int32 Seed);
 	/** A crayfish (spiny rock lobster) or, with bCrab, a crab, nose along +X, about Length long. */
 	FISHTANK_API FSeaMesh Crustacean(float Length, bool bCrab, const FLinearColor& Colour, int32 Seed);
+	/** 0.2.4: an octopus, Span across its arms, eyes towards +X, arms swaying more towards the tips (UV0.y). */
+	FISHTANK_API FSeaMesh Octopus(float Span, const FLinearColor& Colour, int32 Seed);
+	/** 0.2.4: a five-armed sea star, Span across, lying flat on the origin. */
+	FISHTANK_API FSeaMesh SeaStar(float Span, const FLinearColor& Colour, int32 Seed);
 	/** A flat grid, for the sea's surface seen from below. */
 	FISHTANK_API FSeaMesh Plane(float Size, int32 Cells);
 }
