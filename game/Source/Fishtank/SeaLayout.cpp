@@ -474,7 +474,9 @@ float FSeaLayout::RidgeLift(float X, float Y, float* OutRockiness) const
 
 float FSeaLayout::SeabedZ(float X, float Y) const
 {
-	// Along the bay: the profile, eased between its points.
+	// Along the bay: a smooth curve through the profile's points that never overshoots them (monotone cubic,
+	// Fritsch and Butland). Easing each stretch on its own went flat at every point and twice as steep between,
+	// which made terraces: flat bright sand, then a band steep enough to turn to rock (in front of the wreck).
 	float Z = Profile[0].Y;
 	if (Y >= Profile.Last().X)
 	{
@@ -482,12 +484,38 @@ float FSeaLayout::SeabedZ(float X, float Y) const
 	}
 	else if (Y > Profile[0].X)
 	{
-		for (int32 k = 0; k + 1 < Profile.Num(); ++k)
+		const int32 Last = Profile.Num() - 1;
+		auto Secant = [this](int32 k) -> double
+		{
+			return (Profile[k + 1].Y - Profile[k].Y) / FMath::Max(Profile[k + 1].X - Profile[k].X, 1.0);
+		};
+		auto Tangent = [this, Last, &Secant](int32 i) -> double
+		{
+			if (i <= 0)
+			{
+				return Secant(0);
+			}
+			if (i >= Last)
+			{
+				return Secant(Last - 1);
+			}
+			const double A = Secant(i - 1), B = Secant(i);
+			if (A * B <= 0.0)
+			{
+				return 0.0;
+			}
+			const double H0 = Profile[i].X - Profile[i - 1].X, H1 = Profile[i + 1].X - Profile[i].X;
+			const double W1 = 2.0 * H1 + H0, W2 = H1 + 2.0 * H0;
+			return (W1 + W2) / (W1 / A + W2 / B);
+		};
+		for (int32 k = 0; k < Last; ++k)
 		{
 			if (Y <= Profile[k + 1].X)
 			{
-				const float T = (Y - Profile[k].X) / FMath::Max(Profile[k + 1].X - Profile[k].X, 1.0);
-				Z = FMath::Lerp(Profile[k].Y, Profile[k + 1].Y, T * T * (3.f - 2.f * T));
+				const double H = FMath::Max(Profile[k + 1].X - Profile[k].X, 1.0);
+				const double T = (Y - Profile[k].X) / H, T2 = T * T, T3 = T2 * T;
+				Z = static_cast<float>((2.0 * T3 - 3.0 * T2 + 1.0) * Profile[k].Y + (T3 - 2.0 * T2 + T) * H * Tangent(k)
+					+ (3.0 * T2 - 2.0 * T3) * Profile[k + 1].Y + (T3 - T2) * H * Tangent(k + 1));
 				break;
 			}
 		}
@@ -746,9 +774,10 @@ TArray<FSeaPiece> FSeaLayout::BuildPieces(bool bWithGeometry) const
 						const float X = Min.X + Step.X * x, Y = Min.Y + Step.Y * y;
 						float Rocky = 0.f;
 						RidgeLift(X, Y, &Rocky);
-						// Rock shows where ridges rise and where the floor is steep: red is how sandy it is.
+						// Rock shows where ridges rise and where the floor is steeper than sand lies (about 35 degrees,
+						// a slope of 0.7): red is how sandy it is. The outer slope (about 0.45) stays sand.
 						const float Dz = FMath::Abs(SeabedZ(X, Y + 100.f) - SeabedZ(X, Y - 100.f)) / 200.f;
-						const float Sand = FMath::Clamp(1.f - FMath::Max(Rocky, Smooth(0.35f, 0.8f, Dz)), 0.f, 1.f);
+						const float Sand = FMath::Clamp(1.f - FMath::Max(Rocky, Smooth(0.75f, 1.2f, Dz)), 0.f, 1.f);
 						Mesh.Add(FVector3f(X, Y, SeabedZ(X, Y)), FVector2f(X / 100.f, Y / 100.f), FLinearColor(Sand, 0.f, 0.f, 1.f));
 					}
 				}

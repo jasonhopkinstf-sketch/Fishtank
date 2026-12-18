@@ -64,6 +64,8 @@ void AFishtankGameMode::InitGame(const FString& MapName, const FString& Options,
 			}
 		}
 	}
+	FParse::Value(FCommandLine::Get(), TEXT("FTSunAngle="), SunAngle);
+	SunAngle = FMath::Clamp(SunAngle, 0.f, 10.f);
 	FString CvarList;
 	if (FParse::Value(FCommandLine::Get(), TEXT("FTCvars="), CvarList, false) && !CvarList.StartsWith(TEXT("-")))
 	{
@@ -99,6 +101,7 @@ void AFishtankGameMode::StartPlay()
 	{
 		ASeaWorld* Sea = World->SpawnActor<ASeaWorld>();
 		Sea->Build(Layout);
+		HideSeaPartsForTest(Sea);
 		if (!IsOff(TEXT("fish")))
 		{
 			Life = World->SpawnActor<ASeaLife>();
@@ -171,6 +174,50 @@ void AFishtankGameMode::DressPlayer(AFishPawn* Pawn)
 		Mesh = SeaMeshAsset::MakeTransient(Layout.BuildSpecies(*Sp), Mat, Pawn, false);
 	}
 	Pawn->SetBody(Mesh, Mat, Sp->Body == TEXT("ray") ? Sp->RaySpan : Sp->Look.Length, Sp->Speed, Sp->WiggleRate);
+	// 0.2.2 shadow test: -FTOff=player hides your own fish, -FTOff=playershadow keeps it but stops its shadow.
+	if (IsOff(TEXT("player")))
+	{
+		Pawn->SetActorHiddenInGame(true);
+	}
+	if (IsOff(TEXT("playershadow")))
+	{
+		TInlineComponentArray<UPrimitiveComponent*> Parts(Pawn);
+		for (UPrimitiveComponent* C : Parts)
+		{
+			C->SetCastShadow(false);
+		}
+	}
+}
+
+void AFishtankGameMode::HideSeaPartsForTest(AActor* Sea) const
+{
+	// 0.2.2 shadow test, to find what casts the hard-edged dark patches on the sand by the wreck:
+	// -FTOff=floorshadow,rockshadow stop the seabed or the rocks (rocks, arches, cave) casting shadows;
+	// -FTOff=kelp,coral,wreck hide those pieces, and their shadows with them.
+	if (!Sea)
+	{
+		return;
+	}
+	TInlineComponentArray<UPrimitiveComponent*> Parts(Sea);
+	for (UPrimitiveComponent* C : Parts)
+	{
+		const FString Piece = C->GetName().Mid(3); // after "SM_" or "PM_"
+		auto Is = [&Piece](const TCHAR* Prefix) { return Piece.StartsWith(Prefix); };
+		if (IsOff(TEXT("floorshadow")) && Is(TEXT("Floor_")))
+		{
+			C->SetCastShadow(false);
+		}
+		if (IsOff(TEXT("rockshadow")) && (Is(TEXT("Rock_")) || Is(TEXT("Arch_")) || Is(TEXT("Cave_"))))
+		{
+			C->SetCastShadow(false);
+		}
+		if ((IsOff(TEXT("kelp")) && Is(TEXT("Kelp_")))
+			|| (IsOff(TEXT("coral")) && (Is(TEXT("Coral_")) || Is(TEXT("Kina_")) || Is(TEXT("Crawlers_"))))
+			|| (IsOff(TEXT("wreck")) && Is(TEXT("Wreck_"))))
+		{
+			C->SetVisibility(false);
+		}
+	}
 }
 
 void AFishtankGameMode::SpawnWater()
@@ -189,9 +236,11 @@ void AFishtankGameMode::SpawnWater()
 		L->SetVolumetricScatteringIntensity(2.5f);
 		L->bCastVolumetricShadow = true;
 		L->SetDynamicShadowDistanceMovableLight(9000.f);
-		// Water scatters sunlight, so shadows under the sea are soft-edged: a wide light source gives the
-		// virtual shadow maps a broad penumbra instead of hard, stepped edges on the sand.
-		L->LightSourceAngle = 4.f;
+		// How wide the sun is, which sets how soft its shadows are. 0.1.x used 4 degrees for soft underwater
+		// shadows, but the 0.2.2 tests showed dark saw-edged patches on open sand that went away only with
+		// the virtual shadow maps off: their ray-marched soft shadows search a wider cone the wider the sun,
+		// and on the bumpy floor that cone finds the floor itself. 1 degree (0.5 is the real sun).
+		L->LightSourceAngle = SunAngle;
 		// Two directional lights compete for forward shading (Unreal warns on screen); the sun takes priority over
 		// the fill. Set by name, so this compiles whether or not the property is public in this engine version.
 		if (FIntProperty* Prio = FindFProperty<FIntProperty>(L->GetClass(), TEXT("ForwardShadingPriority")))
@@ -479,6 +528,7 @@ void AFishtankGameMode::WriteSettingsNote() const
 		Note += FString::Printf(TEXT("fps.avg=%.1f fps.low1pct=%.1f frames=%d\n"), Sorted.Num() / FMath::Max(Sum, 0.001f), 1.f / FMath::Max(Slow, 0.0001f), Sorted.Num());
 	}
 	Note += FString::Printf(TEXT("gpu=%s\n"), *FPlatformMisc::GetPrimaryGPUBrand());
+	Note += FString::Printf(TEXT("sun.angle=%.2f\n"), SunAngle);
 	for (const TPair<FString, FString>& C : TestCvars)
 	{
 		Note += FString::Printf(TEXT("cvar %s=%s\n"), *C.Key, *C.Value);
