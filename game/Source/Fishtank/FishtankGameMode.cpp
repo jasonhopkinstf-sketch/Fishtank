@@ -24,6 +24,7 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "SeaLife.h"
+#include "SeaCrawlers.h"
 #include "SeaMeshAsset.h"
 #include "SeaWorld.h"
 #include "UnrealClient.h"
@@ -107,6 +108,12 @@ void AFishtankGameMode::StartPlay()
 			Life = World->SpawnActor<ASeaLife>();
 			Life->Build(Layout);
 		}
+		// 0.2.4: crabs, crayfish, octopus and sea stars on the bottom (-FTOff=crawlers leaves them out).
+		if (!IsOff(TEXT("crawlers")))
+		{
+			Crawlers = World->SpawnActor<ASeaCrawlers>();
+			Crawlers->Build(Layout, Life);
+		}
 	}
 	SpawnWater();
 	// 0.2.1 frame rate. On Ernest (Intel Arc 140V) the packaged game ran at about 20 frames a second on Unreal's
@@ -120,9 +127,17 @@ void AFishtankGameMode::StartPlay()
 	};
 	for (const auto& Q : Quality)
 	{
+		if (!Q[1])
+		{
+			continue;
+		}
 		if (IConsoleVariable* V = IConsoleManager::Get().FindConsoleVariable(Q[0]))
 		{
 			V->Set(Q[1], ECVF_SetByGameSetting);
+		}
+		else
+		{
+			UE_LOG(LogFishtank, Warning, TEXT("No setting called %s"), Q[0]);
 		}
 	}
 	for (const TPair<FString, FString>& C : TestCvars)
@@ -203,7 +218,10 @@ void AFishtankGameMode::HideSeaPartsForTest(AActor* Sea) const
 	{
 		const FString Piece = C->GetName().Mid(3); // after "SM_" or "PM_"
 		auto Is = [&Piece](const TCHAR* Prefix) { return Piece.StartsWith(Prefix); };
-		if (IsOff(TEXT("floorshadow")) && Is(TEXT("Floor_")))
+		// 0.2.4: the seabed casts no shadow. It was shadowing itself in dark saw-edged patches (0.2.2 and 0.2.3
+		// tests: only stopping its shadow removed them; drawing its shadow at full detail didn't). Rocks, the wreck
+		// and fish still shadow the sand. -FTOff=floorfix gives the seabed its shadow back, for comparison.
+		if (!IsOff(TEXT("floorfix")) && Is(TEXT("Floor_")))
 		{
 			C->SetCastShadow(false);
 		}
@@ -479,7 +497,7 @@ void AFishtankGameMode::WriteSettingsNote() const
 		TEXT("sg.ReflectionQuality"), TEXT("sg.PostProcessQuality"), TEXT("sg.TextureQuality"), TEXT("sg.EffectsQuality"),
 		TEXT("sg.FoliageQuality"), TEXT("sg.ShadingQuality"), TEXT("r.ScreenPercentage"), TEXT("r.DynamicGlobalIlluminationMethod"),
 		TEXT("r.ReflectionMethod"), TEXT("r.Lumen.DiffuseIndirect.Allow"), TEXT("r.Lumen.TraceMeshSDFs"), TEXT("r.DistanceFields"),
-		TEXT("r.Nanite"), TEXT("r.Shadow.Virtual.Enable"), TEXT("r.VolumetricFog"), TEXT("r.VolumetricFog.GridPixelSize"),
+		TEXT("r.Nanite"), TEXT("r.Shadow.Virtual.Enable"), TEXT("r.Shadow.NaniteLODBias"), TEXT("r.VolumetricFog"), TEXT("r.VolumetricFog.GridPixelSize"),
 		TEXT("r.VolumetricFog.GridSizeZ"), TEXT("r.VolumetricFog.HistoryWeight"), TEXT("r.Fog"), TEXT("r.EyeAdaptationQuality"),
 		TEXT("r.DefaultFeature.AutoExposure"), TEXT("r.DefaultFeature.AutoExposure.ExtendDefaultLuminanceRange"),
 		TEXT("r.Tonemapper.Quality"), TEXT("r.HDR.EnableHDROutput"), TEXT("r.SkyLight.RealTimeReflectionCapture"),
@@ -513,6 +531,10 @@ void AFishtankGameMode::WriteSettingsNote() const
 	if (Life)
 	{
 		Note += FString::Printf(TEXT("fish=%d\n"), Life->CountFish());
+	}
+	if (Crawlers)
+	{
+		Note += FString::Printf(TEXT("crawlers=%d\n"), Crawlers->CountCrawlers());
 	}
 	if (FrameTimes.Num() > 0)
 	{

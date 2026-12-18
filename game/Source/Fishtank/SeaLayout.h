@@ -26,6 +26,7 @@ struct FSeaSpecies
 	float Speed = 80.f;            // cm/s cruising
 	float Schooling = 1.f;         // 0 alone, 1 tight school
 	FString Role = TEXT("prey");   // prey, hunter, bottom
+	FString Habit;                 // 0.2.3: "", "territorial" (guards a spot) or "curious" (follows you a while)
 	float WiggleRate = 8.f;        // tail beats, radians per second
 };
 
@@ -37,6 +38,17 @@ struct FSeaGroup
 	FVector Home = FVector::ZeroVector;  // cm, world
 	float Radius = 2000.f;               // cm
 	float MinDepth = 100.f, MaxDepth = 3000.f; // cm below the surface
+};
+
+/** 0.2.4: a group of creatures that live on the bottom: crabs, crayfish, octopus or sea stars. */
+struct FSeaCrawlerGroup
+{
+	FString Kind = TEXT("crab");          // crab, crayfish, octopus, star
+	int32 Count = 10;
+	FVector Home = FVector::ZeroVector;   // cm, world (Z unused)
+	float Radius = 2000.f;                // cm
+	FVector2f Size = FVector2f(10.f, 20.f); // cm, length (octopus and sea star: across)
+	TArray<FLinearColor> Colours;
 };
 
 /** A named place for the map (0.2.0): a feature in sea.json with a "label". */
@@ -86,6 +98,7 @@ public:
 
 	const TArray<FSeaSpecies>& GetSpecies() const { return Species; }
 	const TArray<FSeaGroup>& GetGroups() const { return Groups; }
+	const TArray<FSeaCrawlerGroup>& GetCrawlers() const { return Crawlers; }
 	const TArray<FSeaObstacle>& GetObstacles() const { return Obstacles; }
 	const TArray<FSeaLandmark>& GetLandmarks() const { return Landmarks; }
 	const FSeaSpecies* FindSpecies(const FString& Id) const;
@@ -107,6 +120,7 @@ private:
 	TArray<FVector2D> Profile;          // (y, z) in cm along the bay
 	TArray<FSeaSpecies> Species;
 	TArray<FSeaGroup> Groups;
+	TArray<FSeaCrawlerGroup> Crawlers;  // 0.2.4
 	TArray<FSeaObstacle> Obstacles;     // filled by Load, from the rock features
 	TArray<FSeaLandmark> Landmarks;     // filled by Load, from features with a label
 	FVector Start = FVector(0, -6000, -300);

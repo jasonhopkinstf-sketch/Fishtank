@@ -362,6 +362,7 @@ bool FSeaLayout::Load(const FString& JsonPath, FString& OutError)
 			Sp.Speed = Num(S, TEXT("speed"), 0.8) * M;
 			Sp.Schooling = Num(S, TEXT("schooling"), 1.0);
 			Sp.Role = Str(S, TEXT("role"), TEXT("prey"));
+			Sp.Habit = Str(S, TEXT("habit"), TEXT(""));
 			Sp.WiggleRate = Num(S, TEXT("wiggle"), 8.0);
 		}
 	}
@@ -383,6 +384,38 @@ bool FSeaLayout::Load(const FString& JsonPath, FString& OutError)
 			Gr.MinDepth = Depth.X;
 			Gr.MaxDepth = Depth.Y;
 			Gr.Home = FVector(Around[0] * M, Around[1] * M, 0.0);
+		}
+	}
+
+	// 0.2.4: crabs, crayfish, octopus and sea stars that move about on the bottom.
+	if (Root->TryGetArrayField(TEXT("crawlers"), List))
+	{
+		for (const TSharedPtr<FJsonValue>& V : *List)
+		{
+			const TSharedPtr<FJsonObject> G = V->AsObject();
+			if (!G.IsValid())
+			{
+				continue;
+			}
+			const TArray<double> Around = Nums(G, TEXT("around"));
+			if (Around.Num() < 3)
+			{
+				continue;
+			}
+			FSeaCrawlerGroup& Gr = Crawlers.AddDefaulted_GetRef();
+			Gr.Kind = Str(G, TEXT("kind"), TEXT("crab"));
+			Gr.Count = FMath::Clamp(static_cast<int32>(Num(G, TEXT("count"), 10)), 1, 500);
+			Gr.Home = FVector(Around[0] * M, Around[1] * M, 0.0);
+			Gr.Radius = Around[2] * M;
+			Gr.Size = Range(G, TEXT("size"), 10.f, 20.f);
+			for (const TArray<double>& C : Rows(G, TEXT("colours")))
+			{
+				Gr.Colours.Add(Colour(C, FLinearColor::White));
+			}
+			if (Gr.Colours.Num() == 0)
+			{
+				Gr.Colours.Add(FLinearColor(0.8f, 0.45f, 0.3f));
+			}
 		}
 	}
 
