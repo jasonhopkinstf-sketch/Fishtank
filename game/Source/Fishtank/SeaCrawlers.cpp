@@ -12,10 +12,13 @@ namespace
 {
 	const FLinearColor OctopusRed(0.62f, 0.1f, 0.07f);
 	// How close something must come before each kind reacts (cm).
-	const float CrabFright = 300.f;
+	// You only scare crabs and crayfish from further off when you come at speed; drifting slowly you can watch them.
+	const float CrabFright = 300.f;      // you, swimming fast
+	const float CrabFrightSlow = 130.f;  // you, drifting
 	const float CrabFrightBig = 450.f;   // a big hunter
 	const float CrabFrightOctopus = 250.f;
 	const float CrayfishFright = 250.f;
+	const float CrayfishFrightSlow = 110.f;
 	const float OctopusFright = 350.f;   // you, swimming at it
 	const float OctopusFrightBig = 550.f;
 	const float OctopusHunt = 600.f;
@@ -322,7 +325,7 @@ void ASeaCrawlers::StepHerd(FHerd& H, int32 HerdIndex, float Dt)
 			{
 				OctDist = FMath::Min(OctDist, FVector::Dist(C.P, O));
 			}
-			if (C.Hide <= 0.f && (You < CrabFright || BigDist < CrabFrightBig || OctDist < CrabFrightOctopus))
+			if (C.Hide <= 0.f && (You < (PlayerSpeed > 150.f ? CrabFright : CrabFrightSlow) || BigDist < CrabFrightBig || OctDist < CrabFrightOctopus))
 			{
 				// Run for the nearest rock and keep still against it; with no rock near, keep still where it is.
 				C.Hide = 6.f + 4.f * SeaNoise::Rand(i + Frame, HerdIndex);
@@ -369,10 +372,11 @@ void ASeaCrawlers::StepHerd(FHerd& H, int32 HerdIndex, float Dt)
 		}
 		case EKind::Crayfish:
 		{
-			if (C.Calm <= 0.f && (You < CrayfishFright || BigDist < CrayfishFright * 1.6f))
+			const float YouFright = PlayerSpeed > 150.f ? CrayfishFright : CrayfishFrightSlow;
+			if (C.Calm <= 0.f && (You < YouFright || BigDist < CrayfishFright * 1.6f))
 			{
 				// A flick of the tail: backwards, fast, a little up, away from whatever came.
-				const FVector From = You < CrayfishFright ? PlayerSpot : BigSpot;
+				const FVector From = You < YouFright ? PlayerSpot : BigSpot;
 				FVector Away = (C.P - From).GetSafeNormal2D();
 				if (Away.IsNearlyZero())
 				{

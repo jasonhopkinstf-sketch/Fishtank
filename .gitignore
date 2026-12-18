@@ -4,6 +4,7 @@ game/Intermediate/
 game/Saved/
 game/DerivedDataCache/
 game/Packaged/
+game/PackagedAndroid/
 game/Plugins/*/Binaries/
 game/Plugins/*/Intermediate/
 game/.vs/
@@ -22,3 +23,6 @@ game/Content/Fishtank/Generated/
 *.key
 # Screenshots from Tools\shot.ps1
 game/shots/
+# Android signing keys stay off GitHub
+*.jks
+*.keystore
