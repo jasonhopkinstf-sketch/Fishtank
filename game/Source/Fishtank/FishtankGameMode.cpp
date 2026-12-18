@@ -106,6 +106,22 @@ void AFishtankGameMode::StartPlay()
 		}
 	}
 	SpawnWater();
+	// 0.2.1 frame rate. On Ernest (Intel Arc 140V) the packaged game ran at about 20 frames a second on Unreal's
+	// top ("Epic") quality and 32 with shadows, Lumen lighting and reflections one step down at "High", with no
+	// visible change to the water. Set at every start, so a quality saved by an earlier run can't carry over;
+	// -FTCvars, applied after, still overrides them for tests.
+	static const TCHAR* Quality[][2] = {
+		{ TEXT("sg.ShadowQuality"), TEXT("2") },
+		{ TEXT("sg.GlobalIlluminationQuality"), TEXT("2") },
+		{ TEXT("sg.ReflectionQuality"), TEXT("2") },
+	};
+	for (const auto& Q : Quality)
+	{
+		if (IConsoleVariable* V = IConsoleManager::Get().FindConsoleVariable(Q[0]))
+		{
+			V->Set(Q[1], ECVF_SetByGameSetting);
+		}
+	}
 	for (const TPair<FString, FString>& C : TestCvars)
 	{
 		if (IConsoleVariable* V = IConsoleManager::Get().FindConsoleVariable(*C.Key))

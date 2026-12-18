@@ -8,18 +8,17 @@ param([string[]]$Only = @())
 $game = Split-Path -Parent $PSScriptRoot
 Set-Location $game
 
-# name = (-FTOff list, -FTCvars list)
+# name = (-FTOff list, -FTCvars list). Since 0.2.1 the game sets shadows, Lumen lighting and reflections to High
+# (quality 2) at every start, so 'asis' is that, a saved quality from an earlier run can't carry over, and the
+# other runs change one thing from it. 'epic' is Unreal's top quality, the 0.2.0 look.
 $runs = [ordered]@{
     asis      = @('', '')
+    epic      = @('', 'sg.ShadowQuality=3;sg.GlobalIlluminationQuality=3;sg.ReflectionQuality=3')
     nofish    = @('fish', '')
     nolumen   = @('lumen', '')
     novolfog  = @('volfog', '')
-    fogcoarse = @('', 'r.VolumetricFog.GridPixelSize=16;r.VolumetricFog.GridSizeZ=64')
-    res67     = @('', 'r.ScreenPercentage=67')
-    lumenhigh = @('', 'sg.GlobalIlluminationQuality=2;sg.ReflectionQuality=2')
-    lumenlow  = @('', 'r.Lumen.ScreenProbeGather.DownsampleFactor=32')
-    shadowhigh = @('', 'sg.ShadowQuality=2')
-    combo     = @('', 'r.VolumetricFog.GridPixelSize=16;r.VolumetricFog.GridSizeZ=64;r.ScreenPercentage=67;sg.GlobalIlluminationQuality=2;sg.ReflectionQuality=2;sg.ShadowQuality=2')
+    shadow3   = @('', 'sg.ShadowQuality=3')
+    gi3       = @('', 'sg.GlobalIlluminationQuality=3;sg.ReflectionQuality=3')
 }
 
 New-Item -ItemType Directory -Force -Path 'shots\perf' | Out-Null
