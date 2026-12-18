@@ -34,6 +34,7 @@ public:
 private:
 	void SpawnWater();
 	void DressPlayer(AFishPawn* Pawn);
+	void HideSeaPartsForTest(AActor* Sea) const;
 	/** Light from the water around dims with depth: set from how deep the camera is. */
 	void SetDepthLight();
 	/** With a screenshot, writes the render settings beside it, so a packaged run can be compared with the editor's. */
@@ -61,6 +62,7 @@ private:
 	bool bShotHud = false; // -FTHud: keep the controls and map in the screenshot (0.2.0)
 	// 0.1.9: parts of the water's look switched off for a test shot, to find which part looks different once packaged:
 	// -FTOff=fog,volfog,sky,fill,caustics,dome,surface,lumen,post,fixedexposure (any of them, comma-separated).
+	// 0.2.2 adds player,playershadow,floorshadow,rockshadow,kelp,coral,wreck for the shadow tests.
 	TSet<FString> Off;
 	/** 0.2.1 frame-rate tests: console settings from -FTCvars="name=value;name=value", applied at start. */
 	TArray<TPair<FString, FString>> TestCvars;

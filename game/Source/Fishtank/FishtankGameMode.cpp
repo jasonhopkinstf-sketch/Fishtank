@@ -101,6 +101,7 @@ void AFishtankGameMode::StartPlay()
 	{
 		ASeaWorld* Sea = World->SpawnActor<ASeaWorld>();
 		Sea->Build(Layout);
+		HideSeaPartsForTest(Sea);
 		if (!IsOff(TEXT("fish")))
 		{
 			Life = World->SpawnActor<ASeaLife>();
@@ -173,6 +174,50 @@ void AFishtankGameMode::DressPlayer(AFishPawn* Pawn)
 		Mesh = SeaMeshAsset::MakeTransient(Layout.BuildSpecies(*Sp), Mat, Pawn, false);
 	}
 	Pawn->SetBody(Mesh, Mat, Sp->Body == TEXT("ray") ? Sp->RaySpan : Sp->Look.Length, Sp->Speed, Sp->WiggleRate);
+	// 0.2.2 shadow test: -FTOff=player hides your own fish, -FTOff=playershadow keeps it but stops its shadow.
+	if (IsOff(TEXT("player")))
+	{
+		Pawn->SetActorHiddenInGame(true);
+	}
+	if (IsOff(TEXT("playershadow")))
+	{
+		TInlineComponentArray<UPrimitiveComponent*> Parts(Pawn);
+		for (UPrimitiveComponent* C : Parts)
+		{
+			C->SetCastShadow(false);
+		}
+	}
+}
+
+void AFishtankGameMode::HideSeaPartsForTest(AActor* Sea) const
+{
+	// 0.2.2 shadow test, to find what casts the hard-edged dark patches on the sand by the wreck:
+	// -FTOff=floorshadow,rockshadow stop the seabed or the rocks (rocks, arches, cave) casting shadows;
+	// -FTOff=kelp,coral,wreck hide those pieces, and their shadows with them.
+	if (!Sea)
+	{
+		return;
+	}
+	TInlineComponentArray<UPrimitiveComponent*> Parts(Sea);
+	for (UPrimitiveComponent* C : Parts)
+	{
+		const FString Piece = C->GetName().Mid(3); // after "SM_" or "PM_"
+		auto Is = [&Piece](const TCHAR* Prefix) { return Piece.StartsWith(Prefix); };
+		if (IsOff(TEXT("floorshadow")) && Is(TEXT("Floor_")))
+		{
+			C->SetCastShadow(false);
+		}
+		if (IsOff(TEXT("rockshadow")) && (Is(TEXT("Rock_")) || Is(TEXT("Arch_")) || Is(TEXT("Cave_"))))
+		{
+			C->SetCastShadow(false);
+		}
+		if ((IsOff(TEXT("kelp")) && Is(TEXT("Kelp_")))
+			|| (IsOff(TEXT("coral")) && (Is(TEXT("Coral_")) || Is(TEXT("Kina_")) || Is(TEXT("Crawlers_"))))
+			|| (IsOff(TEXT("wreck")) && Is(TEXT("Wreck_"))))
+		{
+			C->SetVisibility(false);
+		}
+	}
 }
 
 void AFishtankGameMode::SpawnWater()
