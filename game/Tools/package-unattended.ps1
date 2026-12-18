@@ -31,6 +31,9 @@ Get-ChildItem "$out\Windows" -Recurse -File -Include *.pdb, *.debug -ErrorAction
 # Nothing secret goes in the zip: the package holds the game, its content and the engine's runtime only. Check anyway.
 $suspect = Get-ChildItem "$out\Windows" -Recurse -File -Include *.env, *.pem, *.key, *.pfx, credentials*, *token* -ErrorAction SilentlyContinue
 if ($suspect) { 'Files that look like keys are in the package; not zipping:'; $suspect | ForEach-Object { $_.FullName }; exit 1 }
+# And read inside the packed data, which a file-name check can't see (0.2.6).
+& (Join-Path $PSScriptRoot 'secret-scan.ps1') -Engine $Engine -Staged (Join-Path $game 'Saved\StagedBuilds\Windows')
+if ($LASTEXITCODE -ne 0) { exit 1 }
 
 $zip = Join-Path $out "Fishtank-windows-$version.zip"
 if (Test-Path $zip) { Remove-Item -Force $zip }
