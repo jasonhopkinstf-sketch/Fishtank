@@ -25,6 +25,9 @@ public:
 	AFishPawn();
 
 	/** Dresses the fish as a species: its mesh, size, speed and tail beat. */
+	/** 0.2.3: a movable, resizable window (true) or full screen (false); F11 switches. */
+	void SetWindowed(bool bWindowed);
+
 	void SetBody(UStaticMesh* Mesh, UMaterialInterface* Material, float Length, float Speed, float WiggleRate);
 	/** Where the player may swim (cm). */
 	void SetBounds(const FBox& InBounds) { Bounds = InBounds; }

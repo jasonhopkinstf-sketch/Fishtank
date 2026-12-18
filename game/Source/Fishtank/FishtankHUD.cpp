@@ -202,7 +202,7 @@ void AFishtankHUD::DrawControls(float Scale)
 		TEXT("Swim:  W forward,  S back,  A and D sideways"),
 		TEXT("Up and down:  Space up,  C or Ctrl down"),
 		TEXT("Faster:  hold Shift"),
-		TEXT("Map:  M      Frame rate:  F      Hide this:  H      Quit:  Esc"),
+		TEXT("Map:  M      Frame rate:  F      Full screen:  F11      Hide this:  H      Quit:  Esc"),
 	};
 	UFont* Font = GEngine->GetMediumFont();
 	const int32 Count = static_cast<int32>(UE_ARRAY_COUNT(Lines));

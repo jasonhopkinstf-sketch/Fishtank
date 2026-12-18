@@ -11,6 +11,10 @@
 #include "InputCoreTypes.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "GameFramework/GameUserSettings.h"
+#include "Engine/Engine.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 
 AFishPawn::AFishPawn()
 {
@@ -73,6 +77,35 @@ void AFishPawn::BeginPlay()
 			FSlateApplication::Get().SetAllUserFocusToGameViewport();
 		}
 	}
+	// 0.2.3: start in a window you can move and resize; F11 switches to full screen and back. Test shots
+	// (-FTShot) and the editor keep their own window.
+	if (!GIsEditor && !FParse::Param(FCommandLine::Get(), TEXT("fullscreen"))
+		&& !FString(FCommandLine::Get()).Contains(TEXT("-FTShot=")))
+	{
+		SetWindowed(true);
+	}
+}
+
+void AFishPawn::SetWindowed(bool bWindowed)
+{
+	UGameUserSettings* G = GEngine ? GEngine->GetGameUserSettings() : nullptr;
+	if (!G)
+	{
+		return;
+	}
+	if (bWindowed)
+	{
+		const FIntPoint Desk = G->GetDesktopResolution();
+		const FIntPoint Size(FMath::Min(1600, FMath::RoundToInt(Desk.X * 0.8f)), FMath::Min(900, FMath::RoundToInt(Desk.Y * 0.8f)));
+		G->SetScreenResolution(Size.X > 0 && Size.Y > 0 ? Size : FIntPoint(1280, 720));
+		G->SetFullscreenMode(EWindowMode::Windowed);
+	}
+	else
+	{
+		G->SetScreenResolution(G->GetDesktopResolution());
+		G->SetFullscreenMode(EWindowMode::WindowedFullscreen);
+	}
+	G->ApplySettings(false);
 }
 
 void AFishPawn::SetBody(UStaticMesh* Mesh, UMaterialInterface* Material, float InLength, float Speed, float WiggleRate)
@@ -122,6 +155,11 @@ void AFishPawn::Tick(float Dt)
 		{
 			UKismetSystemLibrary::QuitGame(this, PC, EQuitPreference::Quit, false);
 			return;
+		}
+		if (PC->WasInputKeyJustPressed(EKeys::F11))
+		{
+			UGameUserSettings* G = GEngine ? GEngine->GetGameUserSettings() : nullptr;
+			SetWindowed(G && G->GetFullscreenMode() != EWindowMode::Windowed);
 		}
 		float Dx = 0.f, Dy = 0.f;
 		PC->GetInputMouseDelta(Dx, Dy);
