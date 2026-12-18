@@ -31,6 +31,20 @@ private:
 		FVector V;
 		FRotator R;
 		float Wander = 0.f;
+		// 0.2.3 interaction
+		float Gone = 0.f;    // seconds until an eaten fish comes back (out of sight)
+		float Full = 0.f;    // a hunter that has just eaten doesn't hunt for a while
+		float Mood = 0.f;    // curious fish: > 0 following you, < 0 lost interest for a while
+		float FoeTime = 0.f; // territorial fish: seconds left chasing an intruder
+		FVector Spot = FVector::ZeroVector; // territorial fish: the spot it guards
+		FVector Foe = FVector::ZeroVector;
+	};
+	/** A fish another fish can see: where it is, and which swarm and fish it is. */
+	struct FSeen
+	{
+		FVector P;
+		int32 Swarm;
+		int32 Fish;
 	};
 	struct FSwarm
 	{
@@ -38,6 +52,8 @@ private:
 		FSeaSpecies Species;
 		bool bHunter = false;
 		bool bBottom = false;
+		bool bTerritorial = false; // 0.2.3
+		bool bCurious = false;     // 0.2.3
 		TArray<FFish> Fish;
 		UInstancedStaticMeshComponent* Mesh = nullptr;
 		TArray<FTransform> Transforms;
@@ -51,6 +67,12 @@ private:
 	TArray<FSwarm> Swarms;
 	TArray<FVector> HunterSpots;        // where hunters are this frame
 	FVector PlayerSpot = FVector(1e9);
+	FVector LastPlayerSpot = FVector(1e9);
+	float PlayerSpeed = 0.f;
+	float PlayerExcite = 0.f;   // 0.2.3: seconds since you last swam fast through the fish, counting down
+	TArray<FSeen> Wanderers;    // 0.2.3: about one fish in eight, for territorial fish to spot intruders
+	TArray<FVector> ChaseSpots; // 0.2.3: territorial fish charging an intruder this frame
+	void Respawn(FSwarm& S, int32 i, int32 SwarmIndex);
 	int32 Frame = 0;
 
 	UPROPERTY()

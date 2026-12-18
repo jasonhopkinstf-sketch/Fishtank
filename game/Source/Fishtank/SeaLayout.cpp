@@ -362,6 +362,7 @@ bool FSeaLayout::Load(const FString& JsonPath, FString& OutError)
 			Sp.Speed = Num(S, TEXT("speed"), 0.8) * M;
 			Sp.Schooling = Num(S, TEXT("schooling"), 1.0);
 			Sp.Role = Str(S, TEXT("role"), TEXT("prey"));
+			Sp.Habit = Str(S, TEXT("habit"), TEXT(""));
 			Sp.WiggleRate = Num(S, TEXT("wiggle"), 8.0);
 		}
 	}

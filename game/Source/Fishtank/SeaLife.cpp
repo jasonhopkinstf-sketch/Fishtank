@@ -45,6 +45,8 @@ void ASeaLife::Build(const FSeaLayout& InLayout)
 		S.Species = *Sp;
 		S.bHunter = Sp->Role == TEXT("hunter");
 		S.bBottom = Sp->Role == TEXT("bottom");
+		S.bTerritorial = Sp->Habit == TEXT("territorial");
+		S.bCurious = Sp->Habit == TEXT("curious");
 		// Rock a fish of this swarm could reach: within its home range plus 30 m.
 		for (int32 o = 0; o < InLayout.GetObstacles().Num(); ++o)
 		{
@@ -77,6 +79,7 @@ void ASeaLife::Build(const FSeaLayout& InLayout)
 			F.V = FVector(FMath::Cos(A + 1.5f), FMath::Sin(A + 1.5f), 0.f) * Sp->Speed;
 			F.R = F.V.Rotation();
 			F.Wander = SeaNoise::Rand(i + 11, g) * 100.f;
+			F.Spot = FVector(F.P.X, F.P.Y, Layout->GroundZ(F.P.X, F.P.Y) + 120.f);
 			const int32 I = S.Mesh->AddInstance(FTransform(F.R, F.P, FVector(0.9f + 0.2f * SeaNoise::Rand(i + 3, g))), true);
 			S.Mesh->SetCustomDataValue(I, 0, Sp->WiggleRate * (0.85f + 0.3f * SeaNoise::Rand(i + 5, g)), false);
 			S.Mesh->SetCustomDataValue(I, 1, 2.f * PI * SeaNoise::Rand(i + 6, g), false);
@@ -126,6 +129,41 @@ void ASeaLife::Tick(float Dt)
 	{
 		PlayerSpot = Player->GetActorLocation();
 	}
+	// 0.2.3: how fast you're swimming. Fast through the fish scatters them, and gets the big hunters' attention.
+	if (LastPlayerSpot.X < 1e8 && Dt > 0.f)
+	{
+		const float Now = FVector::Dist(PlayerSpot, LastPlayerSpot) / Dt;
+		PlayerSpeed = Now > 3000.f ? PlayerSpeed : FMath::Lerp(PlayerSpeed, Now, 0.2f); // ignore a teleport
+	}
+	LastPlayerSpot = PlayerSpot;
+	PlayerExcite = PlayerSpeed > 400.f ? 6.f : FMath::Max(0.f, PlayerExcite - Dt);
+
+	// 0.2.3: about one fish in eight is visible to the territorial fish, and the ones charging are visible to all.
+	Wanderers.Reset();
+	ChaseSpots.Reset();
+	for (int32 k = 0; k < Swarms.Num(); ++k)
+	{
+		const FSwarm& S = Swarms[k];
+		for (int32 i = 0; i < S.Fish.Num(); ++i)
+		{
+			const FFish& F = S.Fish[i];
+			if (F.Gone > 0.f)
+			{
+				continue;
+			}
+			if (S.bTerritorial)
+			{
+				if (F.FoeTime > 0.f)
+				{
+					ChaseSpots.Add(F.P);
+				}
+			}
+			else if ((i + k) % 8 == 0)
+			{
+				Wanderers.Add({ F.P, k, i });
+			}
+		}
+	}
 	HunterSpots.Reset();
 	for (const FSwarm& S : Swarms)
 	{
@@ -156,24 +194,41 @@ void ASeaLife::StepSwarm(FSwarm& S, float Dt, int32 SwarmIndex)
 	S.Transforms.SetNum(N);
 
 	// Hunters pick prey: the nearest small fish of any other swarm within reach.
-	TArray<FVector> Prey;
+	TArray<FSeen> Prey;
 	if (S.bHunter)
 	{
-		for (const FSwarm& O : Swarms)
+		for (int32 k = 0; k < Swarms.Num(); ++k)
 		{
+			const FSwarm& O = Swarms[k];
 			if (&O != &S && !O.bHunter && O.Species.Look.Length < Size * 0.6f)
 			{
-				for (int32 i = 0; i < O.Fish.Num(); i += 3)
+				for (int32 i = (Frame + k) % 3; i < O.Fish.Num(); i += 3)
 				{
-					Prey.Add(O.Fish[i].P);
+					if (O.Fish[i].Gone <= 0.f)
+					{
+						Prey.Add({ O.Fish[i].P, k, i });
+					}
 				}
 			}
 		}
 	}
+	const bool bPlayerFast = PlayerSpeed > 400.f;
 
 	for (int32 i = 0; i < N; ++i)
 	{
 		FFish& F = S.Fish[i];
+		// 0.2.3: an eaten fish is gone for a while, then a new one turns up out of sight.
+		if (F.Gone > 0.f)
+		{
+			F.Gone -= Dt;
+			if (F.Gone <= 0.f)
+			{
+				Respawn(S, i, SwarmIndex);
+			}
+			S.Transforms[i] = FTransform(F.R, F.P, FVector(0.001f));
+			continue;
+		}
+		F.Full = FMath::Max(0.f, F.Full - Dt);
 		FVector Steer = FVector::ZeroVector;
 		float Want = Cruise;
 
@@ -185,7 +240,7 @@ void ASeaLife::StepSwarm(FSwarm& S, float Dt, int32 SwarmIndex)
 		const int32 Stride = FMath::Max(1, N / 48);
 		for (int32 j = (i + Frame) % Stride; j < N; j += Stride)
 		{
-			if (j == i)
+			if (j == i || S.Fish[j].Gone > 0.f)
 			{
 				continue;
 			}
@@ -216,9 +271,24 @@ void ASeaLife::StepSwarm(FSwarm& S, float Dt, int32 SwarmIndex)
 		// Home: drift back if strayed too far.
 		const FVector Home = S.Group.Home - F.P;
 		const float HomeDist = FVector(Home.X, Home.Y, 0.f).Size();
-		if (HomeDist > S.Group.Radius)
+		// 0.2.3: a curious fish following you strays further, but not forever.
+		const float HomeReach = S.Group.Radius * (F.Mood > 0.f ? 2.5f : 1.f);
+		if (F.Mood > 0.f && HomeDist > S.Group.Radius * 3.f)
 		{
-			Steer += FVector(Home.X, Home.Y, 0.f).GetSafeNormal() * Cruise * 1.5f * FMath::Min((HomeDist - S.Group.Radius) / 500.f + 0.3f, 3.f);
+			F.Mood = -(30.f + 30.f * SeaNoise::Rand(i + Frame, SwarmIndex + 3));
+		}
+		if (S.bTerritorial)
+		{
+			// Territorial fish keep to their own spot rather than the group's home.
+			const FVector ToSpot = F.Spot - F.P;
+			if (ToSpot.Size() > 300.f)
+			{
+				Steer += ToSpot.GetSafeNormal() * Cruise * 2.f;
+			}
+		}
+		else if (HomeDist > HomeReach)
+		{
+			Steer += FVector(Home.X, Home.Y, 0.f).GetSafeNormal() * Cruise * 1.5f * FMath::Min((HomeDist - HomeReach) / 500.f + 0.3f, 3.f);
 		}
 
 		// Depth: between its own depths, off the floor, under the surface.
@@ -259,22 +329,41 @@ void ASeaLife::StepSwarm(FSwarm& S, float Dt, int32 SwarmIndex)
 		if (S.bHunter && Prey.Num())
 		{
 			float Best = 1500.f * 1500.f;
-			FVector Target = FVector::ZeroVector;
-			for (const FVector& P : Prey)
+			const FSeen* Target = nullptr;
+			for (const FSeen& P : Prey)
 			{
-				const float D2 = FVector::DistSquared(P, F.P);
+				const float D2 = FVector::DistSquared(P.P, F.P);
 				if (D2 < Best)
 				{
 					Best = D2;
-					Target = P;
+					Target = &P;
 				}
 			}
-			// They hunt in bursts, not all the time.
-			const bool bHunting = SeaNoise::Value(FVector3f(Time * 0.05f, i * 1.3f, 0.f), SwarmIndex + 50) > 0.1f;
-			if (bHunting && Best < 1500.f * 1500.f)
+			// They hunt in bursts, not all the time, and not straight after a meal.
+			const bool bHunting = F.Full <= 0.f && SeaNoise::Value(FVector3f(Time * 0.05f, i * 1.3f, 0.f), SwarmIndex + 50) > 0.1f;
+			if (bHunting && Target)
 			{
-				Steer += (Target - F.P).GetSafeNormal() * Cruise * 3.f;
+				Steer += (Target->P - F.P).GetSafeNormal() * Cruise * 3.f;
 				Want = Cruise * 2.f;
+				// 0.2.3: close enough to catch it. The fish is gone; a new one turns up later, out of sight.
+				const float Reach = Size * 0.5f + 25.f;
+				if (Best < Reach * Reach)
+				{
+					FFish& Caught = Swarms[Target->Swarm].Fish[Target->Fish];
+					Caught.Gone = 25.f + 20.f * SeaNoise::Rand(Target->Fish + Frame, Target->Swarm);
+					F.Full = 30.f + 30.f * SeaNoise::Rand(i + Frame, SwarmIndex);
+				}
+			}
+			// 0.2.3: swim fast near a big hunter and some come for a close look, then turn away.
+			else if (Size >= 100.f && PlayerExcite > 0.f && SeaNoise::Rand(i, SwarmIndex + 7) < 0.5f)
+			{
+				const FVector ToYou = PlayerSpot - F.P;
+				const float Dist = ToYou.Size();
+				if (Dist < 2000.f)
+				{
+					Steer += ToYou.GetSafeNormal() * Cruise * (Dist > 300.f ? 3.f : -4.f);
+					Want = Cruise * 1.8f;
+				}
 			}
 		}
 		else if (!S.bHunter)
@@ -290,13 +379,112 @@ void ASeaLife::StepSwarm(FSwarm& S, float Dt, int32 SwarmIndex)
 					Want = Cruise * 2.6f;
 				}
 			}
-			// Shy of the player, but not afraid.
-			const FVector D = F.P - PlayerSpot;
-			const float Shy = FMath::Max(Size * 4.f, 150.f);
-			if (D.SizeSquared() < Shy * Shy)
+			// 0.2.3: out of the way of a territorial fish that's charging.
+			if (!S.bTerritorial)
 			{
-				Steer += D.GetSafeNormal() * Cruise * 3.f;
-				Want = FMath::Max(Want, Cruise * 1.6f);
+				for (const FVector& C : ChaseSpots)
+				{
+					const FVector D = F.P - C;
+					const float D2 = D.SizeSquared();
+					if (D2 < 300.f * 300.f)
+					{
+						Steer += D.GetSafeNormal() * Cruise * 5.f;
+						Want = FMath::Max(Want, Cruise * 2.2f);
+					}
+				}
+			}
+			const FVector D = F.P - PlayerSpot;
+			const float YouDist = D.Size();
+			// 0.2.3: curious fish come and swim with you for a while, then lose interest.
+			if (S.bCurious)
+			{
+				if (F.Mood < 0.f)
+				{
+					F.Mood = FMath::Min(0.f, F.Mood + Dt);
+				}
+				else if (F.Mood == 0.f && !bPlayerFast && YouDist < 800.f && SeaNoise::Rand(i + Frame, SwarmIndex + 11) < Dt * 0.2f)
+				{
+					F.Mood = 10.f + 15.f * SeaNoise::Rand(i + Frame, SwarmIndex + 13);
+				}
+				else if (F.Mood > 0.f)
+				{
+					F.Mood -= Dt;
+					if (F.Mood <= 0.f || bPlayerFast)
+					{
+						F.Mood = -(30.f + 30.f * SeaNoise::Rand(i + Frame, SwarmIndex + 17));
+					}
+				}
+			}
+			if (F.Mood > 0.f)
+			{
+				// Each one keeps its own place beside you, about two metres off.
+				const float A = 2.f * PI * SeaNoise::Rand(i, SwarmIndex + 19);
+				const FVector Beside = PlayerSpot + FVector(FMath::Cos(A), FMath::Sin(A), 0.3f * FMath::Sin(A * 2.f)) * (150.f + Size * 2.f);
+				const FVector ToBeside = Beside - F.P;
+				Steer += ToBeside.GetSafeNormal() * Cruise * FMath::Min(ToBeside.Size() / 100.f, 4.f);
+				Want = FMath::Max(Want, FMath::Clamp(PlayerSpeed * 0.9f, Cruise, Cruise * 2.5f));
+			}
+			// 0.2.3: swim fast and the fish near you burst apart. Otherwise they're shy, but not afraid.
+			else if (bPlayerFast)
+			{
+				const float Scatter = FMath::Max(Size * 10.f, 700.f);
+				if (YouDist < Scatter)
+				{
+					Steer += D.GetSafeNormal() * Cruise * 7.f * (1.f - YouDist / Scatter + 0.3f);
+					Want = FMath::Max(Want, Cruise * 2.6f);
+				}
+			}
+			else
+			{
+				const float Shy = FMath::Max(Size * 4.f, 150.f);
+				if (YouDist < Shy)
+				{
+					Steer += D.GetSafeNormal() * Cruise * 3.f;
+					Want = FMath::Max(Want, Cruise * 1.6f);
+				}
+			}
+
+			// 0.2.3: territorial fish see off fish, and you, that come near their spot.
+			if (S.bTerritorial)
+			{
+				if (F.FoeTime > 0.f)
+				{
+					F.FoeTime -= Dt;
+					if (FVector::Dist(F.P, F.Spot) > 700.f)
+					{
+						F.FoeTime = 0.f;
+					}
+					else
+					{
+						Steer += (F.Foe - F.P).GetSafeNormal() * Cruise * 4.f;
+						Want = FMath::Max(Want, Cruise * 2.8f);
+					}
+				}
+				else if ((Frame + i) % 4 == 0)
+				{
+					float Best = 400.f * 400.f;
+					bool bFound = false;
+					if (FVector::DistSquared(PlayerSpot, F.Spot) < 500.f * 500.f)
+					{
+						F.Foe = PlayerSpot;
+						bFound = true;
+						Best = 0.f;
+					}
+					for (const FSeen& W : Wanderers)
+					{
+						const float D2 = FVector::DistSquared(W.P, F.Spot);
+						if (W.Swarm != SwarmIndex && D2 < Best)
+						{
+							Best = D2;
+							F.Foe = W.P;
+							bFound = true;
+						}
+					}
+					if (bFound)
+					{
+						F.FoeTime = 2.5f;
+					}
+				}
 			}
 		}
 
@@ -322,6 +510,29 @@ void ASeaLife::StepSwarm(FSwarm& S, float Dt, int32 SwarmIndex)
 		S.Transforms[i] = FTransform(FRotator(F.R.Pitch, F.R.Yaw, Lean), F.P, S.Mesh->GetInstanceCount() > i ? FVector(0.9f + 0.2f * SeaNoise::Rand(i + 3, SwarmIndex)) : FVector::OneVector);
 	}
 	S.Mesh->BatchUpdateInstancesTransforms(0, S.Transforms, true, true, false);
+}
+
+void ASeaLife::Respawn(FSwarm& S, int32 i, int32 SwarmIndex)
+{
+	// A new fish in its group's home, out of your sight (over 30 m away) if there's room; otherwise wait.
+	FFish& F = S.Fish[i];
+	for (int32 Try = 0; Try < 6; ++Try)
+	{
+		const float A = 2.f * PI * SeaNoise::Rand(i + Frame * 7 + Try, SwarmIndex + 23);
+		const float D = S.Group.Radius * 0.8f * FMath::Sqrt(SeaNoise::Rand(i + Frame * 5 + Try, SwarmIndex + 29));
+		FVector P = S.Group.Home + FVector(FMath::Cos(A) * D, FMath::Sin(A) * D, 0.f);
+		P.Z = FMath::Clamp(-0.5f * (S.Group.MinDepth + S.Group.MaxDepth), Layout->GroundZ(P.X, P.Y) + 120.f, -60.f);
+		if (FVector::DistSquared(P, PlayerSpot) > 3000.f * 3000.f)
+		{
+			F.P = P;
+			F.V = FVector(FMath::Cos(A + 1.5f), FMath::Sin(A + 1.5f), 0.f) * S.Species.Speed;
+			F.R = F.V.Rotation();
+			F.Mood = 0.f;
+			F.FoeTime = 0.f;
+			return;
+		}
+	}
+	F.Gone = 5.f;
 }
 
 void ASeaLife::StepSnow(float Dt)

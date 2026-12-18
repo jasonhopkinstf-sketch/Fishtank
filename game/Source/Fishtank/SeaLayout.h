@@ -26,6 +26,7 @@ struct FSeaSpecies
 	float Speed = 80.f;            // cm/s cruising
 	float Schooling = 1.f;         // 0 alone, 1 tight school
 	FString Role = TEXT("prey");   // prey, hunter, bottom
+	FString Habit;                 // 0.2.3: "", "territorial" (guards a spot) or "curious" (follows you a while)
 	float WiggleRate = 8.f;        // tail beats, radians per second
 };
 

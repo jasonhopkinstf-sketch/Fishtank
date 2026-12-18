@@ -117,12 +117,24 @@ void AFishtankGameMode::StartPlay()
 		{ TEXT("sg.ShadowQuality"), TEXT("2") },
 		{ TEXT("sg.GlobalIlluminationQuality"), TEXT("2") },
 		{ TEXT("sg.ReflectionQuality"), TEXT("2") },
+		// 0.2.3: the seabed was shadowing itself in dark saw-edged patches (0.2.2 tests: only stopping the seabed's
+		// own shadow removed them). Unreal draws Nanite meshes in less detail for shadows than on screen by default,
+		// so the coarser shadow surface sits above the fine sand. Full detail in shadows; -FTOff=shadowlod skips it.
+		{ TEXT("r.Shadow.NaniteLODBias"), IsOff(TEXT("shadowlod")) ? nullptr : TEXT("0") },
 	};
 	for (const auto& Q : Quality)
 	{
+		if (!Q[1])
+		{
+			continue;
+		}
 		if (IConsoleVariable* V = IConsoleManager::Get().FindConsoleVariable(Q[0]))
 		{
 			V->Set(Q[1], ECVF_SetByGameSetting);
+		}
+		else
+		{
+			UE_LOG(LogFishtank, Warning, TEXT("No setting called %s"), Q[0]);
 		}
 	}
 	for (const TPair<FString, FString>& C : TestCvars)
@@ -479,7 +491,7 @@ void AFishtankGameMode::WriteSettingsNote() const
 		TEXT("sg.ReflectionQuality"), TEXT("sg.PostProcessQuality"), TEXT("sg.TextureQuality"), TEXT("sg.EffectsQuality"),
 		TEXT("sg.FoliageQuality"), TEXT("sg.ShadingQuality"), TEXT("r.ScreenPercentage"), TEXT("r.DynamicGlobalIlluminationMethod"),
 		TEXT("r.ReflectionMethod"), TEXT("r.Lumen.DiffuseIndirect.Allow"), TEXT("r.Lumen.TraceMeshSDFs"), TEXT("r.DistanceFields"),
-		TEXT("r.Nanite"), TEXT("r.Shadow.Virtual.Enable"), TEXT("r.VolumetricFog"), TEXT("r.VolumetricFog.GridPixelSize"),
+		TEXT("r.Nanite"), TEXT("r.Shadow.Virtual.Enable"), TEXT("r.Shadow.NaniteLODBias"), TEXT("r.VolumetricFog"), TEXT("r.VolumetricFog.GridPixelSize"),
 		TEXT("r.VolumetricFog.GridSizeZ"), TEXT("r.VolumetricFog.HistoryWeight"), TEXT("r.Fog"), TEXT("r.EyeAdaptationQuality"),
 		TEXT("r.DefaultFeature.AutoExposure"), TEXT("r.DefaultFeature.AutoExposure.ExtendDefaultLuminanceRange"),
 		TEXT("r.Tonemapper.Quality"), TEXT("r.HDR.EnableHDROutput"), TEXT("r.SkyLight.RealTimeReflectionCapture"),
