@@ -65,8 +65,8 @@ private:
 	bool bShotHud = false; // -FTHud: keep the controls and map in the screenshot (0.2.0)
 	// 0.1.9: parts of the water's look switched off for a test shot, to find which part looks different once packaged:
 	// -FTOff=fog,volfog,sky,fill,caustics,dome,surface,lumen,post,fixedexposure (any of them, comma-separated).
-	// 0.2.2 adds player,playershadow,floorshadow,rockshadow,kelp,coral,wreck for the shadow tests; 0.2.3 shadowlod;
-	// 0.2.4 crawlers (the crabs, crayfish, octopus and sea stars that move).
+	// 0.2.2 adds player,playershadow,floorshadow,rockshadow,kelp,coral,wreck for the shadow tests; 0.2.4 floorfix (the seabed
+	// casts its shadow again: floorshadow is now always on) and crawlers (the crabs, crayfish, octopus and sea stars that move).
 	TSet<FString> Off;
 	/** 0.2.1 frame-rate tests: console settings from -FTCvars="name=value;name=value", applied at start. */
 	TArray<TPair<FString, FString>> TestCvars;

@@ -124,10 +124,6 @@ void AFishtankGameMode::StartPlay()
 		{ TEXT("sg.ShadowQuality"), TEXT("2") },
 		{ TEXT("sg.GlobalIlluminationQuality"), TEXT("2") },
 		{ TEXT("sg.ReflectionQuality"), TEXT("2") },
-		// 0.2.3: the seabed was shadowing itself in dark saw-edged patches (0.2.2 tests: only stopping the seabed's
-		// own shadow removed them). Unreal draws Nanite meshes in less detail for shadows than on screen by default,
-		// so the coarser shadow surface sits above the fine sand. Full detail in shadows; -FTOff=shadowlod skips it.
-		{ TEXT("r.Shadow.NaniteLODBias"), IsOff(TEXT("shadowlod")) ? nullptr : TEXT("0") },
 	};
 	for (const auto& Q : Quality)
 	{
@@ -222,7 +218,10 @@ void AFishtankGameMode::HideSeaPartsForTest(AActor* Sea) const
 	{
 		const FString Piece = C->GetName().Mid(3); // after "SM_" or "PM_"
 		auto Is = [&Piece](const TCHAR* Prefix) { return Piece.StartsWith(Prefix); };
-		if (IsOff(TEXT("floorshadow")) && Is(TEXT("Floor_")))
+		// 0.2.4: the seabed casts no shadow. It was shadowing itself in dark saw-edged patches (0.2.2 and 0.2.3
+		// tests: only stopping its shadow removed them; drawing its shadow at full detail didn't). Rocks, the wreck
+		// and fish still shadow the sand. -FTOff=floorfix gives the seabed its shadow back, for comparison.
+		if (!IsOff(TEXT("floorfix")) && Is(TEXT("Floor_")))
 		{
 			C->SetCastShadow(false);
 		}
