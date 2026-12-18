@@ -27,6 +27,10 @@
 		{
 			"Name": "MetaHumanSDK",
 			"Enabled": false
+		},
+		{
+			"Name": "Bridge",
+			"Enabled": false
 		}
 	]
 }
