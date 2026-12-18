@@ -44,6 +44,9 @@ if ($obb.Count) { 'An .obb data file was still made, so the APK would not run al
 # Nothing secret goes on the release. Check anyway.
 $suspect = Get-ChildItem $out -Recurse -File -Include *.env, *.pem, *.key, *.pfx, *.jks, *.keystore, credentials*, *token* -ErrorAction SilentlyContinue
 if ($suspect) { 'Files that look like keys are in the output; not copying:'; $suspect | ForEach-Object { $_.FullName }; exit 1 }
+# And read inside the packed data, which a file-name check can't see (0.2.6).
+& (Join-Path $PSScriptRoot 'secret-scan.ps1') -Engine $Engine -Staged (Join-Path $game 'Saved\StagedBuilds\Android_ASTC')
+if ($LASTEXITCODE -ne 0) { exit 1 }
 
 New-Item -ItemType Directory -Force 'Packaged' | Out-Null
 $dest = Join-Path $game "Packaged\Fishtank-android-$version.apk"
