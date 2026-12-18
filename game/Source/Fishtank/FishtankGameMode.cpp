@@ -56,7 +56,26 @@ void AFishtankGameMode::InitGame(const FString& MapName, const FString& Options,
 		OffList.ToLower().ParseIntoArray(Parts, TEXT(","));
 		for (const FString& Part : Parts)
 		{
-			Off.Add(Part.TrimStartAndEnd());
+			// An empty -FTOff= can pick up the next switch on the command line (0.2.0 showed off=-game); skip it.
+			const FString Name = Part.TrimStartAndEnd();
+			if (!Name.IsEmpty() && !Name.StartsWith(TEXT("-")))
+			{
+				Off.Add(Name);
+			}
+		}
+	}
+	FString CvarList;
+	if (FParse::Value(FCommandLine::Get(), TEXT("FTCvars="), CvarList, false) && !CvarList.StartsWith(TEXT("-")))
+	{
+		TArray<FString> Parts;
+		CvarList.ParseIntoArray(Parts, TEXT(";"));
+		for (const FString& Part : Parts)
+		{
+			FString Name, Value;
+			if (Part.Split(TEXT("="), &Name, &Value))
+			{
+				TestCvars.Emplace(Name.TrimStartAndEnd(), Value.TrimStartAndEnd());
+			}
 		}
 	}
 	FString Cam;
@@ -80,10 +99,40 @@ void AFishtankGameMode::StartPlay()
 	{
 		ASeaWorld* Sea = World->SpawnActor<ASeaWorld>();
 		Sea->Build(Layout);
-		ASeaLife* Life = World->SpawnActor<ASeaLife>();
-		Life->Build(Layout);
+		if (!IsOff(TEXT("fish")))
+		{
+			Life = World->SpawnActor<ASeaLife>();
+			Life->Build(Layout);
+		}
 	}
 	SpawnWater();
+	// 0.2.1 frame rate. On Ernest (Intel Arc 140V) the packaged game ran at about 20 frames a second on Unreal's
+	// top ("Epic") quality and 32 with shadows, Lumen lighting and reflections one step down at "High", with no
+	// visible change to the water. Set at every start, so a quality saved by an earlier run can't carry over;
+	// -FTCvars, applied after, still overrides them for tests.
+	static const TCHAR* Quality[][2] = {
+		{ TEXT("sg.ShadowQuality"), TEXT("2") },
+		{ TEXT("sg.GlobalIlluminationQuality"), TEXT("2") },
+		{ TEXT("sg.ReflectionQuality"), TEXT("2") },
+	};
+	for (const auto& Q : Quality)
+	{
+		if (IConsoleVariable* V = IConsoleManager::Get().FindConsoleVariable(Q[0]))
+		{
+			V->Set(Q[1], ECVF_SetByGameSetting);
+		}
+	}
+	for (const TPair<FString, FString>& C : TestCvars)
+	{
+		if (IConsoleVariable* V = IConsoleManager::Get().FindConsoleVariable(*C.Key))
+		{
+			V->Set(*C.Value, ECVF_SetByConsole);
+		}
+		else
+		{
+			UE_LOG(LogFishtank, Warning, TEXT("-FTCvars: no setting called %s"), *C.Key);
+		}
+	}
 	Super::StartPlay();
 }
 
@@ -143,6 +192,12 @@ void AFishtankGameMode::SpawnWater()
 		// Water scatters sunlight, so shadows under the sea are soft-edged: a wide light source gives the
 		// virtual shadow maps a broad penumbra instead of hard, stepped edges on the sand.
 		L->LightSourceAngle = 4.f;
+		// Two directional lights compete for forward shading (Unreal warns on screen); the sun takes priority over
+		// the fill. Set by name, so this compiles whether or not the property is public in this engine version.
+		if (FIntProperty* Prio = FindFProperty<FIntProperty>(L->GetClass(), TEXT("ForwardShadingPriority")))
+		{
+			Prio->SetPropertyValue_InContainer(L, 1);
+		}
 		if (!IsOff(TEXT("caustics")))
 		{
 			L->SetLightFunctionMaterial(SeaMeshAsset::LoadMaterial(TEXT("M_SeaCaustics")));
@@ -263,6 +318,15 @@ void AFishtankGameMode::SpawnWater()
 	P.bOverride_LumenSceneLightingQuality = true;
 	P.LumenSceneLightingQuality = 1.5f;
 
+	// 0.2.1 colour fix. The 0.2.0 colour test showed the green cast is Lumen's bounced light lighting the
+	// volumetric fog: with Lumen off the start view is the deep teal of the 0.1.8 editor shots (mid 0,120,133),
+	// but Lumen off everywhere also turns the fish's top fins black. So Lumen stays on for rock, sand and fish,
+	// and only its light into the fog is switched off. -FTOff=foglumen puts the old look back for comparison.
+	if (IConsoleVariable* V = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Lumen.TranslucencyVolume.Enable")))
+	{
+		V->Set(IsOff(TEXT("foglumen")) ? 1 : 0, ECVF_SetByGameSetting);
+	}
+
 	// 0.1.9 test switches (see -FTOff in the header).
 	if (IsOff(TEXT("lumen")))
 	{
@@ -331,6 +395,10 @@ void AFishtankGameMode::Tick(float Dt)
 			Fish->HoldAt(ShotSpot, ShotView);
 		}
 	}
+	if (ShotStage == 0 && Clock > 3.f)
+	{
+		FrameTimes.Add(Dt);
+	}
 	if (ShotStage == 0 && Clock > 8.f)
 	{
 		WriteSettingsNote();
@@ -369,6 +437,7 @@ void AFishtankGameMode::WriteSettingsNote() const
 		TEXT("r.AntiAliasingMethod"), TEXT("r.MotionBlurQuality"), TEXT("r.SceneColorFringeQuality"), TEXT("r.BloomQuality"),
 		TEXT("r.Lumen.HardwareRayTracing"), TEXT("r.RayTracing"), TEXT("r.Substrate"), TEXT("r.LightFunctionQuality"),
 		TEXT("r.VolumetricFog.LightFunction"), TEXT("r.SkyLight.RealTimeReflectionCapture.TimeSlice"), TEXT("r.Lumen.ScreenProbeGather"),
+		TEXT("r.Lumen.TranslucencyVolume.Enable"), TEXT("r.Lumen.ScreenProbeGather.DownsampleFactor"),
 	};
 	FString Note = FString::Printf(TEXT("build=%s editor=%d rhi=%s featurelevel=%d off=%s\n"),
 #if UE_BUILD_SHIPPING
@@ -391,6 +460,28 @@ void AFishtankGameMode::WriteSettingsNote() const
 	if (Post)
 	{
 		Note += FString::Printf(TEXT("exposure.bias=%.3f\n"), Post->Settings.AutoExposureBias);
+	}
+	if (Life)
+	{
+		Note += FString::Printf(TEXT("fish=%d\n"), Life->CountFish());
+	}
+	if (FrameTimes.Num() > 0)
+	{
+		// Average frames a second, and the slowest 1% of frames as frames a second.
+		TArray<float> Sorted = FrameTimes;
+		Sorted.Sort();
+		float Sum = 0.f;
+		for (const float T : Sorted)
+		{
+			Sum += T;
+		}
+		const float Slow = Sorted[FMath::Clamp(FMath::FloorToInt(Sorted.Num() * 0.99f), 0, Sorted.Num() - 1)];
+		Note += FString::Printf(TEXT("fps.avg=%.1f fps.low1pct=%.1f frames=%d\n"), Sorted.Num() / FMath::Max(Sum, 0.001f), 1.f / FMath::Max(Slow, 0.0001f), Sorted.Num());
+	}
+	Note += FString::Printf(TEXT("gpu=%s\n"), *FPlatformMisc::GetPrimaryGPUBrand());
+	for (const TPair<FString, FString>& C : TestCvars)
+	{
+		Note += FString::Printf(TEXT("cvar %s=%s\n"), *C.Key, *C.Value);
 	}
 	Note += SeaMeshAsset::DescribeMaterialLoads();
 	FFileHelper::SaveStringToFile(Note, *FPaths::ChangeExtension(ShotPath, TEXT("txt")));

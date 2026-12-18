@@ -6,6 +6,7 @@
 #include "FishtankGameMode.generated.h"
 
 class AFishPawn;
+class ASeaLife;
 class APostProcessVolume;
 class UDirectionalLightComponent;
 class UExponentialHeightFogComponent;
@@ -46,6 +47,8 @@ private:
 	TObjectPtr<UExponentialHeightFogComponent> WaterFog;
 	UPROPERTY()
 	TObjectPtr<APostProcessVolume> Post;
+	UPROPERTY()
+	TObjectPtr<ASeaLife> Life;
 
 	FSeaLayout Layout;
 	bool bLayoutOk = false;
@@ -59,7 +62,11 @@ private:
 	// 0.1.9: parts of the water's look switched off for a test shot, to find which part looks different once packaged:
 	// -FTOff=fog,volfog,sky,fill,caustics,dome,surface,lumen,post,fixedexposure (any of them, comma-separated).
 	TSet<FString> Off;
+	/** 0.2.1 frame-rate tests: console settings from -FTCvars="name=value;name=value", applied at start. */
+	TArray<TPair<FString, FString>> TestCvars;
 	bool IsOff(const TCHAR* Part) const { return Off.Contains(Part); }
 	float Clock = 0.f;
 	int32 ShotStage = 0;
+	// 0.2.1: frame times from 3 to 8 seconds into a screenshot run, for the frame rate in the settings note.
+	TArray<float> FrameTimes;
 };

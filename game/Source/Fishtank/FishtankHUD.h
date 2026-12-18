@@ -33,4 +33,6 @@ private:
 	FBox2D MapArea = FBox2D(FVector2D(-12000.0, -10000.0), FVector2D(12000.0, 12000.0)); // cm, world
 	bool bShowControls = true;
 	bool bBigMap = false;
+	bool bShowFps = false;   // F (0.2.1)
+	float SmoothDt = 1.f / 60.f;
 };

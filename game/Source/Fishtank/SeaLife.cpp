@@ -45,6 +45,16 @@ void ASeaLife::Build(const FSeaLayout& InLayout)
 		S.Species = *Sp;
 		S.bHunter = Sp->Role == TEXT("hunter");
 		S.bBottom = Sp->Role == TEXT("bottom");
+		// Rock a fish of this swarm could reach: within its home range plus 30 m.
+		for (int32 o = 0; o < InLayout.GetObstacles().Num(); ++o)
+		{
+			const FSeaObstacle& O = InLayout.GetObstacles()[o];
+			const float Reach = G.Radius + 3000.f + O.Radii.GetMax();
+			if (FVector::DistSquared2D(O.Centre, G.Home) < Reach * Reach)
+			{
+				S.Rocks.Add(o);
+			}
+		}
 		S.Mesh = NewObject<UInstancedStaticMeshComponent>(this, *FString::Printf(TEXT("Swarm_%02d_%s"), g, *Sp->Id));
 		S.Mesh->SetStaticMesh(Mesh);
 		S.Mesh->SetMaterial(0, FishMaterial);
@@ -91,6 +101,16 @@ void ASeaLife::Build(const FSeaLayout& InLayout)
 		SnowSpots.Add(P);
 		Snow->AddInstance(FTransform(FRotator::ZeroRotator, P, FVector(0.6f + 1.2f * SeaNoise::Rand(i, 4))), true);
 	}
+}
+
+int32 ASeaLife::CountFish() const
+{
+	int32 N = 0;
+	for (const FSwarm& S : Swarms)
+	{
+		N += S.Fish.Num();
+	}
+	return N;
 }
 
 void ASeaLife::Tick(float Dt)
@@ -160,7 +180,9 @@ void ASeaLife::StepSwarm(FSwarm& S, float Dt, int32 SwarmIndex)
 		// The flock: keep apart, line up, stay together.
 		FVector Sep = FVector::ZeroVector, Align = FVector::ZeroVector, Centre = FVector::ZeroVector;
 		int32 Count = 0;
-		const int32 Stride = N > 120 ? 2 : 1;
+		// 0.2.1: big schools look at about 48 others each frame (a different set each frame), so the work grows
+		// with the number of fish, not with its square.
+		const int32 Stride = FMath::Max(1, N / 48);
 		for (int32 j = (i + Frame) % Stride; j < N; j += Stride)
 		{
 			if (j == i)
@@ -220,8 +242,9 @@ void ASeaLife::StepSwarm(FSwarm& S, float Dt, int32 SwarmIndex)
 		// Rock: swing round it (checked a quarter of the fish each frame).
 		if ((Frame + i) % 4 == 0)
 		{
-			for (const FSeaObstacle& O : Layout->GetObstacles())
+			for (const int32 o : S.Rocks)
 			{
+				const FSeaObstacle& O = Layout->GetObstacles()[o];
 				const FVector D = F.P - O.Centre;
 				const float R = O.Radii.GetMax() * 1.1f + Size;
 				if (D.SizeSquared() < R * R)

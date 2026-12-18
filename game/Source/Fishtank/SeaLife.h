@@ -20,6 +20,8 @@ class FISHTANK_API ASeaLife : public AActor
 public:
 	ASeaLife();
 	void Build(const FSeaLayout& Layout);
+	/** How many fish swim in the cove (for the settings note). */
+	int32 CountFish() const;
 	virtual void Tick(float DeltaSeconds) override;
 
 private:
@@ -39,6 +41,7 @@ private:
 		TArray<FFish> Fish;
 		UInstancedStaticMeshComponent* Mesh = nullptr;
 		TArray<FTransform> Transforms;
+		TArray<int32> Rocks; // 0.2.1: the rocks near this swarm's home, so each fish checks a few dozen, not all of them
 	};
 
 	void StepSwarm(FSwarm& S, float Dt, int32 SwarmIndex);
