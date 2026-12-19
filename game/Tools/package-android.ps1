@@ -23,6 +23,12 @@ if (-not $env:NDK_ROOT) { $env:NDK_ROOT = $env:NDKROOT }
 if (-not $env:JAVA_HOME) { $env:JAVA_HOME = "$env:USERPROFILE\jdk\jdk-17" }
 foreach ($p in @($env:ANDROID_HOME, $env:NDKROOT, $env:JAVA_HOME)) { if (-not (Test-Path $p)) { "Missing: $p"; exit 1 } }
 
+# 0.2.7: the Fishtank logo as the phone icon. Build\ is not kept in git, so the icons are copied in from Icons\Android each time.
+foreach ($d in Get-ChildItem 'Icons\Android' -Directory) {
+  New-Item -ItemType Directory -Force "Build\Android\res\$($d.Name)" | Out-Null
+  Copy-Item -Force "$($d.FullName)\icon.png" "Build\Android\res\$($d.Name)\icon.png"
+}
+
 $version = ((Select-String -Path 'Config\DefaultGame.ini' -Pattern '^ProjectVersion=(.+)$').Matches[0].Groups[1].Value).Trim()
 "version=$version config=$Config"
 $out = Join-Path $game 'PackagedAndroid'

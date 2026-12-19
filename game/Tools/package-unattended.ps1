@@ -14,6 +14,10 @@ if (-not $Engine -or -not (Test-Path "$Engine\Engine\Build\BatchFiles\RunUAT.bat
 if (Get-Process UnrealEditor -ErrorAction SilentlyContinue) { 'The Unreal editor is running; not packaging.'; exit 1 }
 if (-not (Test-Path 'Content\Fishtank\Generated')) { 'The sea has not been made yet: run Tools\build-unattended.ps1 first.'; exit 1 }
 
+# 0.2.7: the Fishtank logo on Fishtank.exe. Build\ is not kept in git, so the icon is copied in from Icons\ each time.
+New-Item -ItemType Directory -Force 'Build\Windows' | Out-Null
+Copy-Item -Force 'Icons\Application.ico' 'Build\Windows\Application.ico'
+
 $version = ((Select-String -Path 'Config\DefaultGame.ini' -Pattern '^ProjectVersion=(.+)$').Matches[0].Groups[1].Value).Trim()
 "version=$version"
 $out = Join-Path $game 'Packaged'
