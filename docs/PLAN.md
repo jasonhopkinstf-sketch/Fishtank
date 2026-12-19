@@ -60,6 +60,14 @@ People with a Maijel account enter the sea like Earthwalk:
 
 This needs a small Maijel change (a page to approve the code and a function that issues the sign-in) and a small server for who is where. No keys or tokens go in either repository.
 
+## Next: after 0.2.7 (Jason's asks, 19 December 2026)
+
+- Tap a place on the small map and your fish swims there.
+- Markers on the map for life worth seeing: octopus, big schools, sharks at the drop-off.
+- More camera views, so you can watch from different angles.
+- A big step up in colour and detail: bright coral everywhere, and colourful, detailed fish, in the spirit of a tropical reef but all original designs. Free ready-made Unreal assets are an option only where Jason has accepted their licence.
+- Swim up to the surface and board a glass-bottomed boat to look a long way down.
+
 ## Later: fish with minds of their own
 
 Each fish gets traits (hunger, fear, curiosity, boldness, how social it is) and goals (eat, rest, guard a home, find a mate, explore). Groups form and split; hunters stalk and ambush; prey hide in the reef, the weed and the wreck; cleaners keep stations that bigger fish visit; territories get defended. It isn't a gentle place, but it isn't gory either: a catch is a quick dart and the prey is gone. The sea keeps its numbers up with fish arriving from the open water.
