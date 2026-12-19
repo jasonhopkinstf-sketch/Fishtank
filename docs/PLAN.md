@@ -65,7 +65,7 @@ This needs a small Maijel change (a page to approve the code and a function that
 - Tap a place on the small map and your fish swims there.
 - Markers on the map for life worth seeing: octopus, big schools, sharks at the drop-off.
 - More camera views, so you can watch from different angles.
-- A big step up in colour and detail: bright coral everywhere, and colourful, detailed fish, in the spirit of a tropical reef but all original designs. Free ready-made Unreal assets are an option only where Jason has accepted their licence.
+- A big step up in colour and detail: bright coral everywhere, and colourful, detailed fish, in the spirit of a tropical reef but all original designs. Free ready-made Unreal assets are an option only where Jason has accepted their licence. Jason's reference photos (19 December, used for colour and density only, nothing copied) show clear deep-blue water with sun rays, coral covering every surface in purple, magenta, orange, yellow, lime green and red, clouds of small orange fish, and bright blue, yellow and striped reef fish. The cove's water is a murky teal-green today, so the first change is clearer, bluer water; then much denser coral in that palette, and brighter fish patterns, kept within the phone's budget.
 - Swim up to the surface and board a glass-bottomed boat to look a long way down.
 
 ## Later: fish with minds of their own
