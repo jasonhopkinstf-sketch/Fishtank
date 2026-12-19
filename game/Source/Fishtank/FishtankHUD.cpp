@@ -148,8 +148,10 @@ void AFishtankHUD::MakeMapPicture(const FSeaLayout& Layout)
 	{
 		for (int32 Col = 0; Col < N; ++Col)
 		{
-			// Out to sea is up the picture, east is to the right.
-			const float X = FMath::Lerp(MapArea.Min.X, MapArea.Max.X, (Col + 0.5f) / N);
+			// Out to sea is up the picture. 0.2.7: world X runs right to left, so the map is the sea seen from
+			// above and not its mirror image (Unreal's Y axis points the other way to a map's); before this, turning
+			// left turned the map's arrow right.
+			const float X = FMath::Lerp(MapArea.Max.X, MapArea.Min.X, (Col + 0.5f) / N);
 			const float Y = FMath::Lerp(MapArea.Max.Y, MapArea.Min.Y, (Row + 0.5f) / N);
 			const float Bed = Layout.SeabedZ(X, Y), Top = Layout.GroundZ(X, Y);
 			const float Depth = FMath::Max(0.f, -Bed / 100.f); // metres
@@ -193,7 +195,7 @@ void AFishtankHUD::DrawMap(const FSeaLayout& Layout, float X, float Y, float Siz
 	const FVector2D Span = MapArea.GetSize();
 	auto ToScreen = [&](const FVector2D& W)
 	{
-		return FVector2D(X + (W.X - MapArea.Min.X) / Span.X * Size, Y + (MapArea.Max.Y - W.Y) / Span.Y * Size);
+		return FVector2D(X + (MapArea.Max.X - W.X) / Span.X * Size, Y + (MapArea.Max.Y - W.Y) / Span.Y * Size);
 	};
 	UFont* Font = bLabels ? GEngine->GetMediumFont() : GEngine->GetSmallFont();
 	const float TextScale = FMath::Max(Size / 400.f, 0.9f);
@@ -217,7 +219,7 @@ void AFishtankHUD::DrawMap(const FSeaLayout& Layout, float X, float Y, float Siz
 		const FVector Loc = Me->GetActorLocation();
 		const FVector2D P = ToScreen(FVector2D(Loc.X, Loc.Y));
 		const float Yaw = FMath::DegreesToRadians(PlayerOwner->GetControlRotation().Yaw);
-		const FVector2D F(FMath::Cos(Yaw), -FMath::Sin(Yaw)); // screen: up the picture is +Y in the world
+		const FVector2D F(-FMath::Cos(Yaw), -FMath::Sin(Yaw)); // screen: up the picture is +Y, left is +X (0.2.7)
 		const FVector2D Side(-F.Y, F.X);
 		const float Len = FMath::Max(Size * 0.035f, 8.f);
 		const FVector2D Tip = P + F * Len, A = P - F * Len * 0.6f + Side * Len * 0.6f, Bk = P - F * Len * 0.6f - Side * Len * 0.6f;
