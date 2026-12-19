@@ -125,6 +125,14 @@ void AFishtankGameMode::StartPlay()
 		{ TEXT("sg.GlobalIlluminationQuality"), TEXT("2") },
 		{ TEXT("sg.ReflectionQuality"), TEXT("2") },
 	};
+	// 0.2.7: a phone draws fewer pixels: three quarters of the screen's resolution, scaled up.
+	if (FishtankPhone::IsPhone())
+	{
+		if (IConsoleVariable* V = IConsoleManager::Get().FindConsoleVariable(TEXT("r.ScreenPercentage")))
+		{
+			V->Set(TEXT("75"), ECVF_SetByGameSetting);
+		}
+	}
 	for (const auto& Q : Quality)
 	{
 		if (!Q[1])

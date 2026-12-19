@@ -1,4 +1,5 @@
 #include "SeaCrawlers.h"
+#include "FishtankSettings.h"
 
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -81,7 +82,9 @@ void ASeaCrawlers::Build(const FSeaLayout& InLayout, ASeaLife* InLife)
 			}
 		}
 
-		for (int32 i = 0; i < G.Count; ++i)
+		// 0.2.7: half the bottom life on a phone (FishtankPhone::Thin).
+		const int32 Make = FishtankPhone::Thin(G.Count, 2);
+		for (int32 i = 0; i < Make; ++i)
 		{
 			FCrawler& C = H.Crawlers.AddDefaulted_GetRef();
 			const float A = 2.f * PI * SeaNoise::Rand(i, g * 41 + 3);

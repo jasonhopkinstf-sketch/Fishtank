@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#16B3B8"/>
+      <stop offset="0.55" stop-color="#0B5E8A"/>
+      <stop offset="1" stop-color="#062A4D"/>
+    </linearGradient>
+    <linearGradient id="fish" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFC94D"/>
+      <stop offset="1" stop-color="#FF6A2B"/>
+    </linearGradient>
+    <clipPath id="c"><rect width="512" height="512" rx="112"/></clipPath>
+  </defs>
+  <g clip-path="url(#c)">
+    <rect width="512" height="512" fill="url(#bg)"/>
+    <g fill="#FFFFFF" fill-opacity="0.10">
+      <polygon points="120,0 190,0 120,512 20,512"/>
+      <polygon points="260,0 300,0 330,512 240,512"/>
+      <polygon points="400,0 450,0 512,300 512,420"/>
+    </g>
+    <path d="M0 430 Q40 392 76 418 Q104 360 140 404 Q176 384 196 420 Q240 400 270 426 Q300 380 338 410 Q372 370 404 414 Q446 396 512 424 L512 512 L0 512 Z" fill="#04233F"/>
+    <path d="M86 418 L86 372 M86 392 L70 376 M86 386 L102 366" stroke="#FF5E7E" stroke-width="10" stroke-linecap="round" fill="none"/>
+    <path d="M410 414 Q404 382 418 364 M412 394 Q426 384 432 368" stroke="#7BE0A0" stroke-width="9" stroke-linecap="round" fill="none"/>
+  </g>
+  <path d="M168 260 L104 206 Q96 200 98 212 L112 260 L98 308 Q96 320 104 314 Z" fill="url(#fish)"/>
+  <path d="M222 192 Q258 146 310 176 L284 204 Z" fill="#E8541F"/>
+  <path d="M150 260 Q232 168 336 236 Q362 252 376 260 Q362 268 336 284 Q232 352 150 260 Z" fill="url(#fish)"/>
+  <path d="M296 214 Q280 260 296 306" stroke="#D9481A" stroke-width="9" fill="none" stroke-linecap="round"/>
+  <g fill="#FFE3A3" fill-opacity="0.75">
+    <circle cx="214" cy="236" r="7"/><circle cx="246" cy="222" r="7"/><circle cx="244" cy="256" r="7"/>
+    <circle cx="212" cy="270" r="7"/><circle cx="270" cy="240" r="6"/><circle cx="268" cy="274" r="6"/>
+  </g>
+  <circle cx="330" cy="250" r="14" fill="#FFFFFF"/>
+  <circle cx="334" cy="250" r="7" fill="#062A4D"/>
+  <g fill="none" stroke="#FFFFFF" stroke-width="6" stroke-opacity="0.85">
+    <circle cx="398" cy="206" r="13"/>
+    <circle cx="414" cy="160" r="9"/>
+    <circle cx="404" cy="122" r="6"/>
+  </g>
+</svg>

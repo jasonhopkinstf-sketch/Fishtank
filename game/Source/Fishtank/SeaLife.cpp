@@ -8,6 +8,7 @@
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
 #include "SeaMeshAsset.h"
+#include "FishtankSettings.h"
 
 ASeaLife::ASeaLife()
 {
@@ -69,7 +70,9 @@ void ASeaLife::Build(const FSeaLayout& InLayout)
 
 		const float Size = Sp->Body == TEXT("ray") ? Sp->RaySpan : Sp->Look.Length;
 		const float Amp = Sp->Body == TEXT("ray") ? Size * 0.12f : Size * 0.07f;
-		for (int32 i = 0; i < G.Count; ++i)
+		// 0.2.7: a quarter of the fish on a phone (FishtankPhone::Thin).
+		const int32 Make = FishtankPhone::Thin(G.Count, 4);
+		for (int32 i = 0; i < Make; ++i)
 		{
 			FFish& F = S.Fish.AddDefaulted_GetRef();
 			const float A = 2.f * PI * SeaNoise::Rand(i, g * 31 + 5);

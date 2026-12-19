@@ -78,12 +78,15 @@ void AFishPawn::BeginPlay()
 		}
 	}
 	// 0.2.3: start in a window you can move and resize; F11 switches to full screen and back. Test shots
-	// (-FTShot) and the editor keep their own window.
+	// (-FTShot) and the editor keep their own window. 0.2.7: a PC only. On the phone this set a PC-sized
+	// resolution, which is the likely reason the thumb sticks were drawn half off their bases.
+#if PLATFORM_DESKTOP
 	if (!GIsEditor && !FParse::Param(FCommandLine::Get(), TEXT("fullscreen"))
 		&& !FString(FCommandLine::Get()).Contains(TEXT("-FTShot=")))
 	{
 		SetWindowed(true);
 	}
+#endif
 }
 
 void AFishPawn::SetWindowed(bool bWindowed)
@@ -170,18 +173,24 @@ void AFishPawn::Tick(float Dt)
 		const float KeyYaw = ((PC->IsInputKeyDown(EKeys::Right) || PC->IsInputKeyDown(EKeys::E)) ? 1.f : 0.f)
 			- ((PC->IsInputKeyDown(EKeys::Left) || PC->IsInputKeyDown(EKeys::Q)) ? 1.f : 0.f);
 		const float KeyPitch = (PC->IsInputKeyDown(EKeys::Up) ? 1.f : 0.f) - (PC->IsInputKeyDown(EKeys::Down) ? 1.f : 0.f);
-		Turn = Dx + KeyYaw * 4.f;
+		// 0.2.7: the phone's on-screen thumb sticks (and a game controller) arrive as the gamepad's sticks. The 0.2.6
+		// phone build never read them, so the sticks did nothing. Right stick turns and looks up and down, left stick
+		// swims; swimming the way you look takes you up or down.
+		auto Stick = [PC](const FKey& K) { const float V = PC->GetInputAnalogKeyState(K); return FMath::Abs(V) < 0.12f ? 0.f : V; };
+		const float PadYaw = Stick(EKeys::Gamepad_RightX);
+		const float PadPitch = Stick(EKeys::Gamepad_RightY);
+		Turn = Dx + KeyYaw * 4.f + PadYaw * 4.f;
 		FRotator View = PC->GetControlRotation();
-		View.Yaw += Dx * 1.2f + KeyYaw * 100.f * Dt;
-		View.Pitch = FMath::ClampAngle(View.Pitch + Dy * 1.2f + KeyPitch * 60.f * Dt, -80.f, 80.f);
+		View.Yaw += Dx * 1.2f + (KeyYaw + PadYaw) * 100.f * Dt;
+		View.Pitch = FMath::ClampAngle(View.Pitch + Dy * 1.2f + (KeyPitch + PadPitch) * 60.f * Dt, -80.f, 80.f);
 		View.Roll = 0.f;
 		PC->SetControlRotation(View);
 
 		const bool bBoost = PC->IsInputKeyDown(EKeys::LeftShift) || PC->IsInputKeyDown(EKeys::RightShift);
 		Movement->MaxSpeed = BaseSpeed * (bBoost ? 2.2f : 1.f);
 		const FRotationMatrix R(View);
-		const float Fwd = (PC->IsInputKeyDown(EKeys::W) ? 1.f : 0.f) - (PC->IsInputKeyDown(EKeys::S) ? 1.f : 0.f);
-		const float Side = (PC->IsInputKeyDown(EKeys::D) ? 1.f : 0.f) - (PC->IsInputKeyDown(EKeys::A) ? 1.f : 0.f);
+		const float Fwd = FMath::Clamp((PC->IsInputKeyDown(EKeys::W) ? 1.f : 0.f) - (PC->IsInputKeyDown(EKeys::S) ? 1.f : 0.f) + Stick(EKeys::Gamepad_LeftY), -1.f, 1.f);
+		const float Side = FMath::Clamp((PC->IsInputKeyDown(EKeys::D) ? 1.f : 0.f) - (PC->IsInputKeyDown(EKeys::A) ? 1.f : 0.f) + Stick(EKeys::Gamepad_LeftX), -1.f, 1.f);
 		const float Up = (PC->IsInputKeyDown(EKeys::SpaceBar) ? 1.f : 0.f) - (PC->IsInputKeyDown(EKeys::C) || PC->IsInputKeyDown(EKeys::LeftControl) ? 1.f : 0.f);
 		AddMovementInput(R.GetUnitAxis(EAxis::X), Fwd);
 		AddMovementInput(R.GetUnitAxis(EAxis::Y), Side);
