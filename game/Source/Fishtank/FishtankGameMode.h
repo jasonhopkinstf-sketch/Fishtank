@@ -8,6 +8,7 @@
 class AFishPawn;
 class ASeaLife;
 class ASeaCrawlers;
+class AHeroFish;
 class APostProcessVolume;
 class UDirectionalLightComponent;
 class UExponentialHeightFogComponent;
@@ -53,6 +54,9 @@ private:
 	TObjectPtr<ASeaLife> Life;
 	UPROPERTY()
 	TObjectPtr<ASeaCrawlers> Crawlers; // 0.2.4
+	/** -FTHero: the detail test fish, held side-on in front of the camera (see HeroFish.h). */
+	UPROPERTY()
+	TObjectPtr<AHeroFish> Hero;
 
 	FSeaLayout Layout;
 	bool bLayoutOk = false;

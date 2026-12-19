@@ -13,6 +13,7 @@
 #include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
 #include "FishPawn.h"
+#include "HeroFish.h"
 #include "FishtankHUD.h"
 #include "FishtankSettings.h"
 #include "GameFramework/PlayerController.h"
@@ -116,6 +117,11 @@ void AFishtankGameMode::StartPlay()
 		}
 	}
 	SpawnWater();
+	if (FParse::Param(FCommandLine::Get(), TEXT("FTHero")))
+	{
+		Hero = World->SpawnActor<AHeroFish>();
+		Hero->Dress(24.f);
+	}
 	// 0.2.1 frame rate. On Ernest (Intel Arc 140V) the packaged game ran at about 20 frames a second on Unreal's
 	// top ("Epic") quality and 32 with shadows, Lumen lighting and reflections one step down at "High", with no
 	// visible change to the water. Set at every start, so a quality saved by an earlier run can't carry over;
@@ -469,6 +475,16 @@ void AFishtankGameMode::Tick(float Dt)
 		{
 			Fish->HoldAt(ShotSpot, ShotView);
 		}
+	}
+	// -FTHero: the detail fish side-on, 45 cm in front of the camera, a little below the middle of the picture.
+	if (Hero && PC && PC->PlayerCameraManager)
+	{
+		const FVector CamLoc = PC->PlayerCameraManager->GetCameraLocation();
+		const FRotator CamRot = PC->PlayerCameraManager->GetCameraRotation();
+		const FRotationMatrix R(CamRot);
+		Hero->SetActorLocation(CamLoc + R.GetUnitAxis(EAxis::X) * 45.f - R.GetUnitAxis(EAxis::Z) * 2.f);
+		// Nose to the left of the picture, flank to the camera.
+		Hero->SetActorRotation(FRotator(0.f, CamRot.Yaw - 90.f, 0.f));
 	}
 	if (ShotStage == 0 && Clock > 3.f)
 	{
