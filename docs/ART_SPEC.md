@@ -68,7 +68,9 @@ The cove keeps its layout: sand shallows, the sheltered outer reef, a slope to a
 - **Skin:** a scale pattern that catches the light, bright pattern colours (bands, spots, eye spots, face masks, edge lines), and a slight sheen.
 - **Eyes:** a glossy eye with a highlight, so a close look reads as alive.
 - **Variety:** small size and colour differences within a school, so no two fish are identical.
-- **Up close only:** full detail shows within a few metres of the camera, with simpler versions further away, so the phone can keep up.
+- **Detail target (Jason's close-ups, 19 December, detail level only):** within arm's reach a fish should hold up like a macro photo. That means intricate body patterns such as swirls, maze lines, fine spots and edge-lined bands; every fin ray visible, with pattern running to the fin edge; scale rows that catch the light; and a glossy, coloured eye. Several of his examples are freshwater fish, so they set the detail level only. Cove species stay reef types and original designs.
+- **How:** patterns come from per-species texture sets painted for the cove (base colour, a pattern mask, and normal detail for scales and fin rays) rather than flat vertex colour. Close fish use the full set with a higher-polygon body and separate fins. [choice]
+- **Up close only:** full detail shows within a few metres of the camera. In the middle distance fish get a lower-polygon body with the same texture, and far away the current simple fish. The phone uses a shorter full-detail range and smaller textures, so it can keep up. [choice]
 
  (to check against 0.2.7's frame rates)
 
