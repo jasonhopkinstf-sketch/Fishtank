@@ -2,6 +2,8 @@
 
 Jason, 19 December 2026, after trying 0.2.6: the fish and coral look "primitive ... not bright ... a little bit murky". He wants a reef like his reference photos, which have clear blue water, coral on every surface and bright fish everywhere. This spec turns research on real Indo-Pacific reefs into what to build. Every model and texture stays an original design. The photos and sources guide colour, shape families and behaviour only.
 
+**What matters most (Jason, 19 December):** the photos set the mood, not an exact palette. The reef should be "colorful, and bright, and the sun comes down", with healthy coral everywhere, like reefs were 30 years ago, before modern bleaching and losses. The fish should be detailed close up. He is sending a fish close-up as the detail target.
+
 Each line is marked **[source]** where it comes from the reading listed at the end, and **[choice]** where it is a design decision for the cove.
 
 ## How real reefs are laid out
@@ -58,11 +60,21 @@ The cove keeps its layout: sand shallows, the sheltered outer reef, a slope to a
 | Striped sergeant-like | small | yellow and black bands | loose groups over the crest [choice] |
 | Reef sharks | up to about 1.6 to 1.9 m | grey, black or white fin tips | groups of 5 to 20 patrol the drop-off by day; one kind rests in caves [source: reef fish summary] |
 
-## How much will fit (to check against 0.2.7's frame rates)
+## Fish detail (the priority)
+
+[choice] Today's fish are smooth shapes with a few colour bands. The step up:
+- **Bodies:** proper fish shapes per group: deep and flat for tang, butterfly and angel shapes; long for wrasse; heavy with a beak for parrot shapes. Each has a head, eye and gill line, a tail and fins with rays.
+- **Fins:** thin and partly see-through, with ray lines, and they move: the tail beats, and the side fins flutter while the fish hovers.
+- **Skin:** a scale pattern that catches the light, bright pattern colours (bands, spots, eye spots, face masks, edge lines), and a slight sheen.
+- **Eyes:** a glossy eye with a highlight, so a close look reads as alive.
+- **Variety:** small size and colour differences within a school, so no two fish are identical.
+- **Up close only:** full detail shows within a few metres of the camera, with simpler versions further away, so the phone can keep up.
+
+ (to check against 0.2.7's frame rates)
 
 - **PC (Ernest):** about 3,600 fish today at about 32 frames a second. The coral can be added as instanced meshes, about 6,000 coral pieces across the cove, if the frame rate stays above 30. [choice]
 - **Phone (Fold):** a quarter of the fish (about 900) and about a third of the coral, nearest first. The 0.2.7 test on the Fold sets the real budget. [choice]
-- **Colour first:** clearer, bluer water and the new palette cost almost nothing, so they come first. The denser coral and new fish follow in steps, each checked for frame rate. [choice]
+- **Colour first:** sunlit, clearer, bluer water and a brighter, saturated palette cost almost nothing, so they come first. The denser coral and new fish follow in steps, each checked for frame rate. [choice]
 
 ## Sources
 
