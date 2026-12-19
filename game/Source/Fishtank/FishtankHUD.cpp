@@ -68,11 +68,11 @@ void AFishtankHUD::Tick(float DeltaSeconds)
 			{
 				bBigMap = false;
 			}
-			else if (MapBox.IsValid && MapBox.IsInside(At))
+			else if (MapBox.bIsValid && MapBox.IsInside(At))
 			{
 				bBigMap = true;
 			}
-			else if (HelpBox.IsValid && HelpBox.IsInside(At))
+			else if (HelpBox.bIsValid && HelpBox.IsInside(At))
 			{
 				bShowControls = !bShowControls;
 			}
