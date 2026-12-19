@@ -14,7 +14,8 @@ class UMaterialInterface;
 
 /**
  * The player: a fish. Mouse or touchpad turns, and so do the arrow keys or Q and E (0.2.0). W and S swim forward
- * and back, A and D sideways, Space up, C or Ctrl down, Shift for a burst of speed. Escape leaves.
+ * and back, A and D sideways, Space up, C or Ctrl down, Shift for a burst of speed. Escape leaves. On a phone
+ * (0.2.7) Unreal's on-screen thumb sticks drive it: left stick swims, right stick turns and looks up and down.
  */
 UCLASS()
 class FISHTANK_API AFishPawn : public APawn

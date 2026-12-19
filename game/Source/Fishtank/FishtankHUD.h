@@ -34,5 +34,9 @@ private:
 	bool bShowControls = true;
 	bool bBigMap = false;
 	bool bShowFps = false;   // F (0.2.1)
+	// 0.2.7: where the small map and the help box (or its hint) were drawn, for a tap on a phone.
+	FBox2D MapBox = FBox2D(ForceInit);
+	FBox2D HelpBox = FBox2D(ForceInit);
+	bool bTouchWasDown = false;
 	float SmoothDt = 1.f / 60.f;
 };
