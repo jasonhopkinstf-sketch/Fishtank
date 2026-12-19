@@ -59,21 +59,24 @@ namespace HeroFishShapes
 	FSeaMesh Body(float L)
 	{
 		FSeaMesh M;
-		const int32 Rings = 56, Around = 40;
+		const int32 Rings = 84, Around = 64;
 		const float H = 0.42f * L, W = 0.15f * L;
 		for (int32 r = 0; r <= Rings; ++r)
 		{
-			const float T = static_cast<float>(r) / Rings;
+			// Rings packed closer at the head, where the body curves fastest, so the nose stays round.
+			const float T = FMath::Pow(static_cast<float>(r) / Rings, 1.3f);
 			const float X = L * 0.5f - T * L * 0.78f;
 			const float F = FMath::Max(Fullness(T), 0.001f);
 			// The belly sits a little lower than the back is high, and the head tips down to the mouth.
-			const float Mid = -0.04f * H * F - (T < 0.15f ? (0.15f - T) * 0.25f * H : 0.f);
+			// (Squared, so the dip blends in with no crease where it starts.)
+			const float Dip = FMath::Max(0.15f - T, 0.f);
+			const float Mid = -0.04f * H * F - Dip * Dip / 0.15f * 0.25f * H;
 			for (int32 a = 0; a <= Around; ++a)
 			{
 				const float Ang = 2.f * PI * a / Around;
 				const float Up = FMath::Cos(Ang), Side = FMath::Sin(Ang);
-				// Flatter flanks, rounder back and belly.
-				const float Y = Side * W * 0.5f * F * (0.75f + 0.25f * FMath::Abs(Up));
+				// Flatter flanks, rounder back and belly (Up squared, so there is no crease down the flank).
+				const float Y = Side * W * 0.5f * F * (0.75f + 0.25f * Up * Up);
 				const float Z = Mid + Up * H * 0.5f * F;
 				const float V = FMath::Clamp(Z / H + 0.5f, 0.f, 1.f);
 				M.Add(FVector3f(X, Y, Z), FVector2f(T, V), FLinearColor(0.f, T, 0.f, 1.f));

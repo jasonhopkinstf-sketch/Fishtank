@@ -286,11 +286,12 @@ return c;
 	const TCHAR* HeroBodyCode = TEXT(R"(
 float2 uv = UV;
 float u = uv.x, v = uv.y;
-// Value noise, several octaves, written out (no functions in a Custom node).
-float2 q = float2(u * 5.5, v * 2.4);
-float n1 = 0, n2 = 0, n3 = 0, amp = 0.5;
+// Two soft noises (3 octaves each, written out: no functions in a Custom node). They only bend the pattern a little,
+// so the lines stay ordered like a real fish's, not marbled.
+float2 q = float2(u * 4.0, v * 2.0);
+float n1 = 0, n2 = 0, amp = 0.5;
 float2 p = q;
-for (int o = 0; o < 4; o++) {
+for (int o = 0; o < 3; o++) {
   float2 i = floor(p); float2 f = frac(p); f = f * f * (3 - 2 * f);
   float a = frac(sin(dot(i, float2(127.1, 311.7))) * 43758.5453);
   float b = frac(sin(dot(i + float2(1, 0), float2(127.1, 311.7))) * 43758.5453);
@@ -299,7 +300,7 @@ for (int o = 0; o < 4; o++) {
   n1 += amp * lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y); p = p * 2.03 + 17.1; amp *= 0.5;
 }
 p = q + float2(5.2, 1.3); amp = 0.5;
-for (int o2 = 0; o2 < 4; o2++) {
+for (int o2 = 0; o2 < 3; o2++) {
   float2 i = floor(p); float2 f = frac(p); f = f * f * (3 - 2 * f);
   float a = frac(sin(dot(i, float2(269.5, 183.3))) * 43758.5453);
   float b = frac(sin(dot(i + float2(1, 0), float2(269.5, 183.3))) * 43758.5453);
@@ -307,77 +308,92 @@ for (int o2 = 0; o2 < 4; o2++) {
   float d = frac(sin(dot(i + float2(1, 1), float2(269.5, 183.3))) * 43758.5453);
   n2 += amp * lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y); p = p * 2.01 + 9.7; amp *= 0.5;
 }
-p = q + 3.5 * float2(n1, n2); amp = 0.5;
-for (int o3 = 0; o3 < 5; o3++) {
-  float2 i = floor(p); float2 f = frac(p); f = f * f * (3 - 2 * f);
-  float a = frac(sin(dot(i, float2(419.2, 371.9))) * 43758.5453);
-  float b = frac(sin(dot(i + float2(1, 0), float2(419.2, 371.9))) * 43758.5453);
-  float c = frac(sin(dot(i + float2(0, 1), float2(419.2, 371.9))) * 43758.5453);
-  float d = frac(sin(dot(i + float2(1, 1), float2(419.2, 371.9))) * 43758.5453);
-  n3 += amp * lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y); p = p * 1.97 + 4.3; amp *= 0.5;
-}
-// Maze lines: contours of the warped noise. Orange line, thin dark edge either side.
-float k = n3 * 9.0;
+// Ordered wavy lines that sweep down and back across the flank, bent gently by the noise, thinner toward the tail.
+float k = v * 7.5 - u * 3.2 + 0.55 * sin(u * 10.0 + v * 4.0 + n2 * 2.5) + 0.9 * n1;
 float dl = abs(frac(k) - 0.5);
-float ml = 1 - smoothstep(0.09, 0.15, dl);
-float edge = (1 - smoothstep(0.15, 0.22, dl)) - ml;
-float3 deep = float3(0.02, 0.10, 0.55), teal = float3(0.0, 0.55, 0.62);
-float3 col = lerp(deep, teal, saturate(n1 * 1.6 - 0.3));
-// Small bright spots inside the larger cells.
-float spots = step(0.92, frac(sin(dot(floor(q * 9.0), float2(12.9898, 78.233))) * 43758.5453)) * step(length(frac(q * 9.0) - 0.5), 0.22);
-col = lerp(col, float3(0.2, 0.9, 0.95), spots * (1 - ml));
-float3 orange = float3(1.0, 0.42, 0.04);
-col = lerp(col, float3(0.01, 0.02, 0.12), saturate(edge));
+float w = lerp(0.11, 0.07, u);
+float ml = 1 - smoothstep(w, w + 0.035, dl);
+float edge = (1 - smoothstep(w + 0.035, w + 0.075, dl)) - ml;
+float3 deep = float3(0.02, 0.16, 0.75), teal = float3(0.0, 0.62, 0.72);
+float3 col = lerp(deep, teal, saturate(v * 0.9 + n1 * 0.5 - 0.2));
+// A row of bright dots in the middle of each blue band.
+float mid = 1 - smoothstep(0.0, 0.05, abs(dl - 0.5));
+float dots = step(0.5, frac(sin(floor(k) * 91.7 + floor(u * 14.0) * 13.3) * 43758.5453)) * (1 - smoothstep(0.35, 0.5, abs(frac(u * 14.0) - 0.5) * 2.0));
+col = lerp(col, float3(0.35, 0.95, 1.0), mid * dots * 0.9);
+float3 orange = float3(1.0, 0.5, 0.05);
+col = lerp(col, float3(0.01, 0.03, 0.18), saturate(edge));
 col = lerp(col, orange, ml);
-// A warm yellow-orange face and a paler belly.
-float face = 1 - smoothstep(0.1, 0.24, u);
-col = lerp(col, lerp(float3(1.0, 0.75, 0.1), orange, ml), face * 0.75);
-float belly = 1 - smoothstep(0.12, 0.35, v);
-col = lerp(col, float3(0.75, 0.85, 0.95), belly * 0.35);
-// Scales: offset rows of rounded cells, fading out on the face.
-float2 sc = float2(u * 48.0, v * 22.0);
+// A warm yellow face with its own short stripes, and a paler belly.
+float face = 1 - smoothstep(0.12, 0.24, u);
+float3 faceCol = lerp(float3(1.0, 0.82, 0.12), float3(0.05, 0.3, 0.85), ml * 0.8);
+col = lerp(col, faceCol, face * 0.85);
+float belly = 1 - smoothstep(0.1, 0.32, v);
+col = lerp(col, float3(0.8, 0.9, 1.0), belly * 0.3);
+// Scales: overlapping rows, each scale's back edge raised so it catches the light, with a faint pearly sheen.
+float2 sc = float2(u * 44.0, v * 20.0);
 sc.x += 0.5 * fmod(floor(sc.y), 2.0);
-float2 cell = frac(sc) - 0.5;
-float scaleOn = smoothstep(0.16, 0.3, u);
-float3 nrm = normalize(float3(cell.x * 0.55 * scaleOn, cell.y * 0.55 * scaleOn, 1.0));
-float rim = smoothstep(0.32, 0.48, length(cell)) * scaleOn;
-col *= 1.0 - 0.18 * rim;
-// The eye: glossy black pupil, a bright gold-red ring, a white catch light.
+float2 cell = frac(sc) - float2(0.35, 0.5);
+float scaleOn = smoothstep(0.17, 0.3, u) * (1 - smoothstep(0.93, 1.0, u));
+float lift = saturate(1.0 - length(cell) * 1.6);
+float3 nrm = normalize(float3((cell.x * 1.1 + 0.25) * scaleOn, cell.y * 0.9 * scaleOn, 1.0));
+float rim = smoothstep(0.36, 0.5, length(cell)) * scaleOn;
+col *= 1.0 - 0.22 * rim;
+col += float3(0.06, 0.12, 0.16) * lift * scaleOn;
+// The eye: a domed lens over a gold iris with fine streaks and a dark outer ring, a blue-black pupil, two catch lights.
 float2 e = float2((u - 0.115) * 1.0, (v - 0.6) * 0.42);
 float er = length(e);
 float iris = 1 - smoothstep(0.03, 0.033, er);
-float pupil = 1 - smoothstep(0.016, 0.018, er);
-float glint = 1 - smoothstep(0.004, 0.006, length(e - float2(0.008, 0.009)));
-float3 ring = lerp(float3(0.9, 0.25, 0.05), float3(1.0, 0.8, 0.2), saturate(er / 0.03));
+float pupil = 1 - smoothstep(0.015, 0.0175, er);
+float glint = (1 - smoothstep(0.003, 0.005, length(e - float2(0.008, 0.009)))) + 0.5 * (1 - smoothstep(0.0015, 0.003, length(e - float2(-0.007, -0.006))));
+float ang = atan2(e.y, e.x);
+float streak = 0.5 + 0.5 * sin(ang * 23.0 + er * 300.0);
+float3 ring = lerp(float3(0.85, 0.3, 0.04), float3(1.0, 0.85, 0.25), saturate((er - 0.015) / 0.015));
+ring *= lerp(0.75, 1.1, streak);
+ring = lerp(ring, float3(0.05, 0.03, 0.02), smoothstep(0.026, 0.031, er));
 col = lerp(col, ring, iris);
-col = lerp(col, float3(0.005, 0.005, 0.01), pupil);
-Rough = lerp(lerp(0.42, 0.28, rim), 0.04, iris);
-Spec = lerp(0.6, 1.0, iris);
-N = lerp(nrm, float3(0, 0, 1), iris);
-Glow = float3(1, 1, 1) * glint * 1.5 + col * 0.04;
+col = lerp(col, float3(0.004, 0.008, 0.02), pupil);
+float3 dome = normalize(float3(e.x / 0.033 * 0.7, e.y / 0.033 * 0.7, 1.0));
+Rough = lerp(lerp(0.3, 0.42, rim), 0.03, iris);
+Spec = lerp(lerp(0.55, 0.8, lift * scaleOn), 1.0, iris);
+N = lerp(nrm, dome, iris);
+Glow = float3(1, 1, 1) * glint * 1.5 + col * 0.05;
 return col;
 )");
 
-	// The detail fish's fins: see-through webbing between bright rays, each fin with its own colour and a lit edge,
-	// spots along the rays. Colour R says which fin. Outputs: base colour, and Opac, Rough.
+	// The detail fish's fins: see-through webbing tinted like the body, rays that wave, branch toward the edge and are
+	// jointed, a soft join to the body and a lit blue edge. Colour R says which fin. Outputs: base colour, and Opac, Rough.
 	const TCHAR* HeroFinCode = TEXT(R"(
 float which = Col.r;
 float a = UV.x, b = UV.y;
-float rays = (which < 0.6) ? 22.0 : 12.0;
-float rr = abs(frac(a * rays) - 0.5);
-float ray = 1 - smoothstep(0.06, 0.16, rr);
-float3 web = lerp(float3(0.05, 0.25, 0.85), float3(1.0, 0.45, 0.05), saturate(b * 1.2 - 0.1));
-if (which > 0.7) web = float3(1.0, 0.6, 0.1);
-float3 col = lerp(web, float3(1.0, 0.85, 0.4), ray * 0.8);
-// Dark-ringed spots between the rays on the tail and dorsal.
-float2 sp = float2(a * rays, b * 7.0);
-float spot = (which < 0.1 || (which > 0.2 && which < 0.3)) ? (1 - smoothstep(0.18, 0.22, length(frac(sp) - 0.5))) : 0;
-col = lerp(col, float3(0.02, 0.05, 0.3), spot * (1 - ray));
+float rays = (which < 0.6) ? 18.0 : 10.0;
+// Rays bend a little and are not evenly spaced.
+float ra = a * rays + 0.22 * sin(b * 5.0 + a * 17.0) + 0.15 * sin(a * 41.0);
+float rr = abs(frac(ra) - 0.5);
+float rw = lerp(0.13, 0.06, b);
+float ray = 1 - smoothstep(rw, rw + 0.08, rr);
+// Past halfway out, each ray splits in two.
+float rr2 = abs(frac(ra * 2.0) - 0.5);
+float ray2 = (1 - smoothstep(rw, rw + 0.08, rr2)) * smoothstep(0.5, 0.7, b);
+ray = max(ray, ray2 * 0.8);
+// Joints along the rays.
+ray *= 1 - 0.35 * (1 - smoothstep(0.03, 0.07, abs(frac(b * 13.0 + a * 3.0) - 0.5)));
+// Webbing: body teal at the root, warm orange in the middle, deep blue toward the edge.
+float3 web = lerp(float3(0.0, 0.5, 0.65), float3(1.0, 0.45, 0.05), smoothstep(0.1, 0.45, b));
+web = lerp(web, float3(0.05, 0.18, 0.8), smoothstep(0.6, 0.9, b));
+if (which > 0.7) web = lerp(float3(1.0, 0.7, 0.15), float3(1.0, 0.45, 0.05), b);
+float3 rayCol = lerp(float3(1.0, 0.7, 0.2), float3(0.4, 0.8, 1.0), smoothstep(0.55, 0.9, b));
+float3 col = lerp(web, rayCol, ray * 0.6);
+// Dark-ringed spots between the rays on the tail and dorsal, smaller toward the edge.
+float2 sp = float2(ra, b * 7.0 + 0.3 * sin(a * 9.0));
+float sr = lerp(0.24, 0.14, b);
+float spot = (which < 0.1 || (which > 0.2 && which < 0.3)) ? (1 - smoothstep(sr - 0.04, sr, length(frac(sp) - 0.5))) : 0;
+col = lerp(col, float3(0.02, 0.06, 0.35), spot * (1 - ray) * 0.85);
 // A bright electric-blue edge.
-float rimEdge = smoothstep(0.86, 0.94, b);
-col = lerp(col, float3(0.1, 0.8, 1.0), rimEdge);
-Opac = saturate(lerp(0.38, 0.92, ray) + rimEdge * 0.4) * (1 - smoothstep(0.985, 1.0, b));
-Rough = 0.35;
+float rimEdge = smoothstep(0.88, 0.95, b);
+col = lerp(col, float3(0.1, 0.75, 1.0), rimEdge);
+float join = smoothstep(0.0, 0.12, b);
+Opac = saturate(lerp(0.3, 0.8, ray) + rimEdge * 0.35) * (1 - smoothstep(0.985, 1.0, b)) * lerp(0.35, 1.0, join);
+Rough = lerp(0.45, 0.3, ray);
 return col;
 )");
 
