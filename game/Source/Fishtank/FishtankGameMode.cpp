@@ -268,7 +268,7 @@ void AFishtankGameMode::HideSeaPartsForTest(AActor* Sea) const
 			C->SetCastShadow(false);
 		}
 		if ((IsOff(TEXT("kelp")) && Is(TEXT("Kelp_")))
-			|| (IsOff(TEXT("coral")) && (Is(TEXT("Coral_")) || Is(TEXT("Kina_")) || Is(TEXT("Crawlers_"))))
+			|| (IsOff(TEXT("coral")) && (Is(TEXT("Coral_")) || Is(TEXT("CoralMore_")) || Is(TEXT("Kina_")) || Is(TEXT("Crawlers_"))))
 			|| (IsOff(TEXT("wreck")) && Is(TEXT("Wreck_"))))
 		{
 			C->SetVisibility(false);

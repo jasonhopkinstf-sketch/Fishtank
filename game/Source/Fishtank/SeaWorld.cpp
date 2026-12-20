@@ -5,6 +5,7 @@
 #include "Engine/CollisionProfile.h"
 #include "Engine/StaticMesh.h"
 #include "ProceduralMeshComponent.h"
+#include "FishtankSettings.h"
 #include "SeaLayout.h"
 #include "SeaMeshAsset.h"
 
@@ -34,14 +35,23 @@ void ASeaWorld::Build(const FSeaLayout& Layout)
 	};
 
 	const double Start = FPlatformTime::Seconds();
+	// 0.3.0: two thirds of the coral are in CoralMore_ pieces (see FSeaLayout::PhoneCoralKeep). A phone leaves them
+	// out. They are extras: one missing (a feature so small that the editor made it empty) doesn't mean the editor's
+	// build is out of date.
+	const bool bPhone = FishtankPhone::IsPhone();
+	auto IsExtra = [](const FSeaPiece& Piece) { return Piece.Name.StartsWith(TEXT("CoralMore_")); };
 	TArray<FSeaPiece> Names = Layout.BuildPieces(false);
+	if (bPhone)
+	{
+		Names.RemoveAll(IsExtra);
+	}
 	TArray<UStaticMesh*> Built;
 	bAllBuilt = Names.Num() > 0;
 	for (const FSeaPiece& Piece : Names)
 	{
 		UStaticMesh* Mesh = SeaMeshAsset::LoadBuiltMesh(Piece.Name);
 		Built.Add(Mesh);
-		bAllBuilt &= Mesh != nullptr;
+		bAllBuilt &= Mesh != nullptr || IsExtra(Piece);
 	}
 
 	auto AddStatic = [this](const FString& Name, UStaticMesh* Mesh, uint8 Surface, bool bCollision)
@@ -60,7 +70,10 @@ void ASeaWorld::Build(const FSeaLayout& Layout)
 	{
 		for (int32 k = 0; k < Names.Num(); ++k)
 		{
-			AddStatic(Names[k].Name, Built[k], static_cast<uint8>(Names[k].Surface), Names[k].bCollision);
+			if (Built[k])
+			{
+				AddStatic(Names[k].Name, Built[k], static_cast<uint8>(Names[k].Surface), Names[k].bCollision);
+			}
 		}
 		UE_LOG(LogSeaWorld, Log, TEXT("Sea placed from %d built meshes in %.2f s"), Names.Num(), FPlatformTime::Seconds() - Start);
 		return;
@@ -68,7 +81,11 @@ void ASeaWorld::Build(const FSeaLayout& Layout)
 
 	// Some or all meshes are missing (the editor build hasn't been run since the layout changed): build them here.
 	UE_LOG(LogSeaWorld, Warning, TEXT("Built sea meshes are missing or out of date: building the sea while the game starts. Run Tools/build-assets.cmd for the full-quality version."));
-	const TArray<FSeaPiece> Pieces = Layout.BuildPieces(true);
+	TArray<FSeaPiece> Pieces = Layout.BuildPieces(true);
+	if (bPhone)
+	{
+		Pieces.RemoveAll(IsExtra);
+	}
 	int32 Index = 0;
 	for (const FSeaPiece& Piece : Pieces)
 	{

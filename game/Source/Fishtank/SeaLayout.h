@@ -83,6 +83,11 @@ public:
 	/** Reads Content/Layout/sea.json from the project (or the packaged game). */
 	bool LoadDefault(FString& OutError);
 	static FString DefaultPath();
+	/**
+	 * 0.3.0: a phone draws one coral in every this many. BuildPieces puts those in the Coral_NN pieces and the rest in
+	 * CoralMore_NN pieces, which ASeaWorld leaves out on a phone.
+	 */
+	static constexpr int32 PhoneCoralKeep = 3;
 
 	/** The sand and rock under the water at X, Y (no rocks on top): Z in cm, negative below the surface. */
 	float SeabedZ(float X, float Y) const;
