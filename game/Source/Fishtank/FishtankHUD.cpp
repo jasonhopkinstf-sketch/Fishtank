@@ -57,6 +57,15 @@ void AFishtankHUD::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	const bool bPhone = FishtankPhone::IsPhone();
+	// 0.3.1: -FTMap opens the big map at the start, for screenshots.
+	if (!bStartMapRead)
+	{
+		if (const AFishtankGameMode* Mode = ModeOf(GetWorld()))
+		{
+			bStartMapRead = true;
+			bBigMap = bBigMap || Mode->StartsWithBigMap();
+		}
+	}
 	if (PlayerOwner)
 	{
 		if (PlayerOwner->WasInputKeyJustPressed(EKeys::H))

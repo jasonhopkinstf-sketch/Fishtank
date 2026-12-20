@@ -60,6 +60,7 @@ private:
 	 *  tap on the box on a phone) steps 1, 2, 0 and round again. */
 	int32 HelpLevel = 1;
 	bool bBigMap = false;
+	bool bStartMapRead = false; // 0.3.1: whether -FTMap (start with the big map open) has been looked at
 	bool bShowFps = false;   // F (0.2.1)
 	// 0.2.7: where the small map and the help box (or its hint) were drawn, for a tap on a phone.
 	FBox2D MapBox = FBox2D(ForceInit);

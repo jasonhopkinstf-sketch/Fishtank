@@ -38,6 +38,8 @@ public:
 	ASeaCrawlers* GetCrawlers() const;
 	/** 0.3.0: the glass-bottom boat (null when switched off with -FTOff=boat). */
 	AGlassBoat* GetBoat() const;
+	/** 0.3.1: -FTMap, for screenshots: start with the big map open (with -FTShot, add -FTHud so it is drawn). */
+	bool StartsWithBigMap() const { return bStartMap; }
 
 private:
 	void SpawnWater();
@@ -82,6 +84,7 @@ private:
 	// trip to that spot as if it was picked on the big map. With -FTCam the trip starts from the -FTCam spot.
 	int32 StartView = -1;
 	bool bStartBoat = false;
+	bool bStartMap = false; // 0.3.1: -FTMap
 	bool bStartMapGo = false;
 	FVector2D StartMapGo = FVector2D::ZeroVector; // cm
 	bool bStartDone = false;

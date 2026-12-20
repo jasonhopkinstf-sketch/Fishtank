@@ -112,6 +112,8 @@ void AFishtankGameMode::InitGame(const FString& MapName, const FString& Options,
 	}
 	FParse::Value(FCommandLine::Get(), TEXT("FTView="), StartView);
 	bStartBoat = FParse::Param(FCommandLine::Get(), TEXT("FTBoat"));
+	// 0.3.1: -FTMap starts with the big map open (FParse::Param wants the whole word, so -FTMapGo= doesn't count).
+	bStartMap = FParse::Param(FCommandLine::Get(), TEXT("FTMap"));
 	FString Go;
 	if (FParse::Value(FCommandLine::Get(), TEXT("FTMapGo="), Go, false))
 	{
@@ -714,7 +716,7 @@ void AFishtankGameMode::WriteSettingsNote() const
 	}
 	Note += FString::Printf(TEXT("gpu=%s\n"), *FPlatformMisc::GetPrimaryGPUBrand());
 	Note += FString::Printf(TEXT("sun.angle=%.2f\n"), SunAngle);
-	Note += FString::Printf(TEXT("start.view=%d start.boat=%d start.mapgo=%s\n"), StartView, bStartBoat ? 1 : 0,
+	Note += FString::Printf(TEXT("start.view=%d start.boat=%d start.map=%d start.mapgo=%s\n"), StartView, bStartBoat ? 1 : 0, bStartMap ? 1 : 0,
 		bStartMapGo ? *FString::Printf(TEXT("%.0f,%.0f"), StartMapGo.X / 100.0, StartMapGo.Y / 100.0) : TEXT("none"));
 	for (const TPair<FString, FString>& C : TestCvars)
 	{
