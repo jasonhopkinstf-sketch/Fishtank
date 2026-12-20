@@ -66,6 +66,9 @@ public:
 	 * 0.3.3: 0 (now "Three-quarter") and 1 ("Close up") sit a little above and to the fish's left, looking at it from
 	 * about a three-quarter angle, so its patterned side shows (from straight behind a slim fish was only a sliver).
 	 * All four are closer, so the fish fills more of the screen.
+	 * 0.3.4: close up is the three-quarter view nearer (it showed mostly the back); side-on looks from the side with
+	 * reef behind the fish; the orbit is closer and looks from higher up past rock; and every view comes in closer
+	 * when rock or coral would hide the fish (SightClear).
 	 */
 	static constexpr int32 NumViews = 4;
 	void SetView(int32 Index);
@@ -136,6 +139,16 @@ private:
 	/** 0.3.3: the camera arm's turn for views 0 and 1: where you look plus the view's offset, kept so the camera stays
 	 *  under the surface. */
 	FRotator FollowArmRotation(const FRotator& Control) const;
+	/** 0.3.4: the lowest pitch (degrees, below 0 looks down) that keeps the camera, ViewDist away, under the surface. */
+	float LowestPitch() const;
+	/**
+	 * 0.3.4: how far (cm, at most Want) the camera can be along an arm turned ArmRot with the sight line from it to
+	 * the fish clear of rock and the coral on it (from the layout's heights; the spring arm's own sweep keeps the
+	 * camera out of solid things).
+	 */
+	float SightClear(const FRotator& ArmRot, float Want) const;
+	/** 0.3.4: how much reef stands across the fish for side-on: seen with the camera on its left, and on its right. */
+	void ReefScores(float& CameraLeft, float& CameraRight) const;
 
 	UPROPERTY(VisibleAnywhere)
 	TObjectPtr<USphereComponent> Body;
@@ -172,6 +185,11 @@ private:
 	int32 CameraView = 0;
 	float ArmLength = 115.f; // the behind view's distance, from the fish's size (0.3.3: closer; was 5 lengths)
 	float OrbitYaw = 0.f;    // the slow orbit's way round, degrees
+	float OrbitPitch = -12.f; // 0.3.4: the orbit's look down, steeper while rock is in the way
+	float ViewDist = 115.f;  // 0.3.4: the view's camera distance (cm), before coming in for rock
+	float ShownDist = 115.f; // 0.3.4: the distance now, eased in and out
+	int32 SideSign = 1;      // 0.3.4 side-on: 1 the camera on the fish's left, -1 on its right
+	float SideCheck = 0.f;   // 0.3.4 side-on: seconds until the sides are compared again
 
 	// 0.3.0 the glass-bottom boat.
 	TWeakObjectPtr<AGlassBoat> Aboard;

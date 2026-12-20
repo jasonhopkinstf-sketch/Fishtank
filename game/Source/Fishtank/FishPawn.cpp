@@ -218,8 +218,8 @@ float AFishPawn::ViewDistance(int32 View)
 	switch (View)
 	{
 	case 1: return 0.7f;
-	case 2: return 1.35f;
-	case 3: return 1.7f;
+	case 2: return 1.3f;
+	case 3: return 1.15f; // 0.3.4: was 1.7, where the fish looked small
 	default: return 1.f;
 	}
 }
@@ -231,7 +231,9 @@ FRotator AFishPawn::ViewOffset(int32 View)
 	switch (View)
 	{
 	case 0: return FRotator(-14.f, 35.f, 0.f);
-	case 1: return FRotator(-20.f, 22.f, 0.f);
+	// 0.3.4: close up is the three-quarter view, nearer (it was 20 degrees down and 22 round, and showed mostly the
+	// fish's back).
+	case 1: return FRotator(-10.f, 38.f, 0.f);
 	default: return FRotator::ZeroRotator;
 	}
 }
@@ -240,14 +242,82 @@ FRotator AFishPawn::FollowArmRotation(const FRotator& Control) const
 {
 	const FRotator Off = ViewOffset(CameraView);
 	float Pitch = FMath::Clamp(static_cast<float>(FRotator::NormalizeAxis(Control.Pitch)) + static_cast<float>(Off.Pitch), -80.f, 80.f);
+	Pitch = FMath::Max(Pitch, LowestPitch());
+	return FRotator(Pitch, Control.Yaw + Off.Yaw, 0.f);
+}
+
+float AFishPawn::LowestPitch() const
+{
 	// Keep the camera under the surface: near the top it drops toward level with the fish (or below it), rather than
 	// rising out of the water. The surface is about 30 cm above the highest the fish may swim (sea.json's bounds).
-	const float Dist = FMath::Max(Arm->TargetArmLength, 1.f);
+	const float Dist = FMath::Max(ViewDist, 1.f);
 	const float Lift = static_cast<float>(Arm->SocketOffset.Z);
 	const float Room = static_cast<float>(Bounds.Max.Z) + 15.f - static_cast<float>(GetActorLocation().Z) - Lift;
-	const float MinPitch = -FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(Room / Dist, -1.f, 1.f)));
-	Pitch = FMath::Max(Pitch, MinPitch);
-	return FRotator(Pitch, Control.Yaw + Off.Yaw, 0.f);
+	return -FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(Room / Dist, -1.f, 1.f)));
+}
+
+float AFishPawn::SightClear(const FRotator& ArmRot, float Want) const
+{
+	const FSeaLayout* L = LayoutNow();
+	if (!L || Want <= 1.f)
+	{
+		return Want;
+	}
+	// The line from the fish to where the camera would be. The spring arm's own sweep (bDoCollisionTest) already
+	// keeps it out of solid rock, the wreck and the arches; this also keeps the sight line clear of the coral on the
+	// rocks (which has no collision) and just over the rocks' tops, from the layout's heights.
+	const FVector Pivot = Arm->GetComponentLocation();
+	const FVector Cam = Pivot - ArmRot.Vector() * Want + ArmRot.RotateVector(Arm->SocketOffset);
+	const FVector Ray = Cam - Pivot;
+	const float RayLen = static_cast<float>(Ray.Size());
+	if (RayLen < 1.f)
+	{
+		return Want;
+	}
+	const FVector Dir = Ray / RayLen;
+	const float Step = 15.f;
+	const float Nearest = FMath::Min(FMath::Max(Length * 1.1f, 40.f), Want);
+	// Not tested within the fish's own half length, where the line is still inside it.
+	for (float S = FMath::Max(Length * 0.5f, 15.f); S <= RayLen; S += Step)
+	{
+		const FVector P = Pivot + Dir * S;
+		const float X = static_cast<float>(P.X), Y = static_cast<float>(P.Y);
+		const float Bed = L->SeabedZ(X, Y), Top = L->GroundZ(X, Y);
+		// Over a rock, room for the coral on it (up to 45 cm, less near the fish); over sand, a little.
+		const float Need = Top > Bed + 10.f ? Top + FMath::Min(45.f, 0.5f * S) : Bed + FMath::Min(12.f, 0.2f * S);
+		if (static_cast<float>(P.Z) < Need)
+		{
+			const float Ok = FMath::Max(S - Step - 10.f, 0.f);
+			return FMath::Clamp(Ok / RayLen * Want, Nearest, Want);
+		}
+	}
+	return Want;
+}
+
+void AFishPawn::ReefScores(float& CameraLeft, float& CameraRight) const
+{
+	CameraLeft = CameraRight = 0.f;
+	const FSeaLayout* L = LayoutNow();
+	if (!L)
+	{
+		return;
+	}
+	// Rock standing on the floor across the fish, nearer counting more, out to about 26 m (the water hides most past
+	// that). Camera on the left looks across the fish to its right (yaw + 90), and the other way round.
+	const FVector P = GetActorLocation();
+	for (int32 i = 0; i < 2; ++i)
+	{
+		const FVector Way = FRotator(0.f, BodyRot.Yaw + (i == 0 ? 90.f : -90.f), 0.f).Vector();
+		float Score = 0.f;
+		for (const float D : { 300.f, 600.f, 1000.f, 1500.f, 2000.f, 2600.f })
+		{
+			const FVector Q = P + Way * D;
+			const float X = static_cast<float>(Q.X), Y = static_cast<float>(Q.Y);
+			const float Rock = FMath::Clamp(L->GroundZ(X, Y) - L->SeabedZ(X, Y), 0.f, 400.f);
+			Score += Rock / (1.f + D / 1000.f);
+		}
+		(i == 0 ? CameraLeft : CameraRight) = Score;
+	}
 }
 
 void AFishPawn::SetView(int32 Index)
@@ -259,17 +329,22 @@ void AFishPawn::SetView(int32 Index)
 	Arm->bUsePawnControlRotation = false;
 	const float Dist = ArmLength * ViewDistance(CameraView);
 	Arm->TargetArmLength = Dist;
+	// 0.3.4: the distance wanted; Tick pulls the camera in from it when rock or coral would hide the fish.
+	ViewDist = Dist;
+	ShownDist = Dist;
 	switch (CameraView)
 	{
 	case 1:
-		Arm->SocketOffset = FVector(0.f, 0.f, Dist * 0.08f);
+		Arm->SocketOffset = FVector(0.f, 0.f, Dist * 0.05f);
 		break;
 	case 2:
-		Arm->SocketOffset = FVector(0.f, 0.f, Dist * 0.06f);
+		Arm->SocketOffset = FVector(0.f, 0.f, Dist * 0.05f);
+		SideCheck = 0.f; // pick the side with reef behind the fish at once
 		break;
 	case 3:
 		Arm->SocketOffset = FVector(0.f, 0.f, Dist * 0.06f);
 		OrbitYaw = static_cast<float>(BodyRot.Yaw); // start from behind the fish
+		OrbitPitch = -12.f;
 		break;
 	default:
 		Arm->SocketOffset = FVector(0.f, 0.f, Dist * 0.12f);
@@ -771,21 +846,50 @@ void AFishPawn::Tick(float Dt)
 		HeroFins->SetWorldRotation(Pose);
 	}
 	// 0.3.3: the three-quarter view and close up: where you look, plus the view's offset (FollowArmRotation).
-	// 0.3.0: side-on looks at the fish's left flank, a little from above; the orbit circles it slowly (about 30
-	// seconds round). The arm's rotation lag smooths all of them as the fish turns.
+	// 0.3.0: side-on looks at the fish's flank, a little from above; the orbit circles it slowly (about 30 seconds
+	// round). The arm's rotation lag smooths all of them as the fish turns.
+	FRotator ArmRot = FRotator(0.f, BodyRot.Yaw, 0.f);
 	if (CameraView <= 1)
 	{
-		Arm->SetWorldRotation(FollowArmRotation(PC ? PC->GetControlRotation() : FRotator(0.f, BodyRot.Yaw, 0.f)));
+		ArmRot = FollowArmRotation(PC ? PC->GetControlRotation() : FRotator(0.f, BodyRot.Yaw, 0.f));
 	}
 	else if (CameraView == 2)
 	{
-		Arm->SetWorldRotation(FRotator(-10.f, BodyRot.Yaw + 90.f, 0.f));
+		// 0.3.4: from whichever side has reef behind the fish (checked every second and a half, and only changed when
+		// the other side is clearly better, so it doesn't flip back and forth), looking only a little down, so the
+		// reef shows behind the fish instead of bare sand.
+		SideCheck -= Dt;
+		if (SideCheck <= 0.f)
+		{
+			SideCheck = 1.5f;
+			float OnLeft = 0.f, OnRight = 0.f;
+			ReefScores(OnLeft, OnRight);
+			const float Here = SideSign > 0 ? OnLeft : OnRight;
+			const float There = SideSign > 0 ? OnRight : OnLeft;
+			if (There > Here * 1.3f + 40.f)
+			{
+				SideSign = -SideSign;
+			}
+		}
+		ArmRot = FRotator(FMath::Max(-5.f, LowestPitch()), BodyRot.Yaw + 90.f * SideSign, 0.f);
 	}
 	else if (CameraView == 3)
 	{
+		// 0.3.4: closer (ViewDistance), and when rock or coral is in the way, the camera looks from higher up before it
+		// comes in closer (below), so the fish is never hidden.
 		OrbitYaw = FMath::Fmod(OrbitYaw + 12.f * Dt, 360.f);
-		Arm->SetWorldRotation(FRotator(-15.f, OrbitYaw, 0.f));
+		const FRotator Low(-12.f, OrbitYaw, 0.f), High(-32.f, OrbitYaw, 0.f);
+		const float LowClear = SightClear(Low, ViewDist);
+		const float WantPitch = (LowClear >= ViewDist * 0.8f || LowClear >= SightClear(High, ViewDist)) ? -12.f : -32.f;
+		OrbitPitch = FMath::FInterpTo(OrbitPitch, WantPitch, Dt, 1.5f);
+		ArmRot = FRotator(FMath::Max(OrbitPitch, LowestPitch()), OrbitYaw, 0.f);
 	}
+	Arm->SetWorldRotation(ArmRot);
+	// 0.3.4: every view comes in closer where rock or coral would hide the fish (quickly), and goes back out when the
+	// way is clear (slowly).
+	const float Clear = SightClear(ArmRot, ViewDist);
+	ShownDist = FMath::FInterpTo(ShownDist, Clear, Dt, Clear < ShownDist ? 10.f : 2.f);
+	Arm->TargetArmLength = ShownDist;
 	// Beat the tail faster when swimming hard.
 	if (Look->GetInstanceCount() > 0)
 	{
