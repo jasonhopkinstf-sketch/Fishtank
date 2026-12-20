@@ -104,9 +104,10 @@ private:
 	 * 0.2.2: the sun's width in degrees; -FTSunAngle=x overrides it for tests. 0.3.3: 2.5 (was 1). Light under water is
 	 * spread out, so shadows should be soft; at 1 degree they were hard, showing the shadow map's steps and straight
 	 * edges (the blocky shadows seen through the boat's glass). 0.2.2 narrowed it because the seabed shadowed itself in
-	 * saw-edged patches with a wide sun, but since 0.2.4 the seabed casts no shadow at all.
+	 * saw-edged patches with a wide sun, but since 0.2.4 the seabed casts no shadow at all. 0.3.4: 3.5, softer again
+	 * (the boat view's rock shadows were still hard-edged polygons), with coarser shadow pages (StartPlay).
 	 */
-	float SunAngle = 2.5f;
+	float SunAngle = 3.5f;
 	bool IsOff(const TCHAR* Part) const { return Off.Contains(Part); }
 	float Clock = 0.f;
 	int32 ShotStage = 0;

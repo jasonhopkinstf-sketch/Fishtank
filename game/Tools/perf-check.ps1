@@ -24,6 +24,12 @@ $runs = [ordered]@{
     q0        = @('', '', 0)
     res100    = @('', 'r.ScreenPercentage=100')
     sun1      = @('', '', -1, '1')
+    # 0.3.4: each 0.3.4 saving put back on its own, to measure what it saves: Unreal's finer shadow pages and full
+    # soft-shadow search, Lumen's reflections, and the light shafts' finer grid.
+    vsmfine   = @('', 'r.Shadow.Virtual.ResolutionLodBiasDirectional=-1.5;r.Shadow.Virtual.SMRT.RayCountDirectional=8;r.Shadow.Virtual.SMRT.SamplesPerRayDirectional=4')
+    lumrefl   = @('', 'r.Lumen.Reflections.Allow=1')
+    fogfine   = @('', 'r.VolumetricFog.GridPixelSize=8;r.VolumetricFog.GridSizeZ=128')
+    res100q1  = @('', 'r.ScreenPercentage=100', 1)
 }
 
 New-Item -ItemType Directory -Force -Path 'shots\perf' | Out-Null
