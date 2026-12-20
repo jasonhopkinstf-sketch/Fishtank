@@ -1047,8 +1047,10 @@ namespace SeaShapes
 		{
 			// 0.3.4: plate coral: two or three thin plates stepping up on a short stem, each most of a circle, gently rippled,
 			// turned up at the rim into a bright lip, deeper underneath. Broad plates catch the light down the reef slope.
-			Limb(M, FVector3f::ZeroVector, FVector3f(0.f, 0.f, Size * 0.12f), FVector3f(0.f, 0.f, Size * 0.24f), Size * 0.06f, Size * 0.045f, 2, 8, Deep, Shade(Colour, 0.7f), 0.f, 0.f, 0.f, false);
 			const int32 Tiers = 2 + (Rand(2, Seed) > 0.5f ? 1 : 0);
+			// The stem reaches the top plate.
+			const float StemTop = Size * (0.12f + 0.11f * (Tiers - 1));
+			Limb(M, FVector3f::ZeroVector, FVector3f(0.f, 0.f, StemTop * 0.5f), FVector3f(0.f, 0.f, StemTop), Size * 0.06f, Size * 0.045f, 2, 8, Deep, Shade(Colour, 0.7f), 0.f, 0.f, 0.f, false);
 			for (int32 Tier = 0; Tier < Tiers; ++Tier)
 			{
 				const float Reach = Size * (0.55f - 0.12f * Tier) * (0.85f + 0.3f * Rand(Tier + 30, Seed));
