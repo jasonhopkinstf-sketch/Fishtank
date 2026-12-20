@@ -51,6 +51,12 @@ private:
 	void PickSpot(const FVector2D& Screen);
 	/** 0.3.0: the boat's prompt (board, or leave and look around), in a box at the bottom middle. Returns the box. */
 	FBox2D DrawBoatPrompt(const FString& Text, float Scale);
+	/** 0.3.2: while a finger steers (or -FTDrag), a soft ring where it went down and a dot under it. */
+	void DrawSteer(float Scale);
+	/** 0.3.2: the phone's first hint, for the first few seconds or until the first drag. */
+	void DrawFirstHint(float Scale);
+	/** 0.3.2: a ring of short lines (the canvas has no circles). */
+	void DrawRing(const FVector2D& At, float Radius, const FLinearColor& Colour, float Thick);
 
 	UPROPERTY(Transient)
 	TObjectPtr<UTexture2D> MapPicture;
@@ -66,6 +72,13 @@ private:
 	FBox2D MapBox = FBox2D(ForceInit);
 	FBox2D HelpBox = FBox2D(ForceInit);
 	bool bTouchWasDown = false;
+	// 0.3.2 drag steering: whether the finger now down went down off the tap boxes (so it steers), where it went
+	// down and where it is (screen), and the screen's height last drawn (to measure the drag in screen heights).
+	bool bSteerTouch = false;
+	FVector2D SteerStart = FVector2D::ZeroVector;
+	FVector2D SteerNow = FVector2D::ZeroVector;
+	float LastClipY = 1080.f;
+	float HintTime = 0.f; // seconds since the start, for the first hint
 	// 0.3.0: where the big map was drawn, for a click or tap on it; and whether the pointer is out for it (PC).
 	FBox2D BigMapBox = FBox2D(ForceInit);
 	bool bMapPointer = false;

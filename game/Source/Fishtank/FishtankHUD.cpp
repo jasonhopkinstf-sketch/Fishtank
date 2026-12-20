@@ -122,16 +122,18 @@ void AFishtankHUD::Tick(float DeltaSeconds)
 	}
 	// 0.2.7: on a phone there are no keys, so a tap does it: on the small map for the big map (and anywhere to put
 	// it away), on the help box to hide it, and on the hint to bring it back. 0.3.0: a tap on the big map picks a
-	// spot to swim to (the map stays open to watch the trip); a tap off it puts it away.
+	// spot to swim to (the map stays open to watch the trip); a tap off it puts it away. 0.3.2: a finger that goes
+	// down anywhere else steers the fish (aboard the boat, looks round) until it lifts; the drag goes to the fish.
 	if (PlayerOwner && bPhone)
 	{
 		float Tx = 0.f, Ty = 0.f;
 		bool bDown = false;
 		PlayerOwner->GetInputTouchState(ETouchIndex::Touch1, Tx, Ty, bDown);
+		const FVector2D At(Tx, Ty);
+		AFishPawn* Fish = Cast<AFishPawn>(PlayerOwner->GetPawn());
 		if (bDown && !bTouchWasDown)
 		{
-			const FVector2D At(Tx, Ty);
-			AFishPawn* Fish = Cast<AFishPawn>(PlayerOwner->GetPawn());
+			bSteerTouch = false;
 			if (bBigMap)
 			{
 				if (BigMapBox.bIsValid && BigMapBox.IsInside(At))
@@ -163,9 +165,27 @@ void AFishtankHUD::Tick(float DeltaSeconds)
 			{
 				HelpLevel = HelpLevel == 1 ? 2 : (HelpLevel == 2 ? 0 : 1);
 			}
+			else
+			{
+				bSteerTouch = true;
+				SteerStart = At;
+			}
+		}
+		if (!bDown)
+		{
+			bSteerTouch = false;
+		}
+		if (bSteerTouch)
+		{
+			SteerNow = At;
+		}
+		if (Fish)
+		{
+			Fish->SetTouchDrag(bSteerTouch, bSteerTouch ? (SteerNow - SteerStart) / FMath::Max(LastClipY, 1.f) : FVector2D::ZeroVector);
 		}
 		bTouchWasDown = bDown;
 	}
+	HintTime += DeltaSeconds;
 	// 0.3.0: when the camera view changes (V, the View tap, or -FTView), its name shows for 2 seconds.
 	if (const AFishPawn* Fish = PlayerOwner ? Cast<AFishPawn>(PlayerOwner->GetPawn()) : nullptr)
 	{
@@ -203,6 +223,7 @@ void AFishtankHUD::DrawHUD()
 	// Sized for the screen: everything is laid out for 1080 lines and scaled.
 	const float Scale = FMath::Max(Canvas->ClipY / 1080.f * 1.4f, 0.8f); // 0.2.1: text was too small on a laptop
 	const bool bPhone = FishtankPhone::IsPhone();
+	LastClipY = Canvas->ClipY;
 	if (const FSeaLayout* Layout = LayoutOf(GetWorld()))
 	{
 		if (!MapPicture)
@@ -279,6 +300,9 @@ void AFishtankHUD::DrawHUD()
 	{
 		return;
 	}
+	// 0.3.2: the steering ring and dot, and the first hint.
+	DrawSteer(Scale);
+	DrawFirstHint(Scale);
 	if (HelpLevel > 0)
 	{
 		DrawControls(Scale, HelpLevel == 2);
@@ -488,13 +512,29 @@ void AFishtankHUD::DrawControls(float Scale, bool bFull)
 		TEXT("Glass-bottom boat:  swim up under it and press B;  B again to leave"),
 		TEXT("Frame rate:  F      Full screen:  F11      Hide help:  H      Quit:  Esc"),
 	};
-	// 0.2.7: a phone has thumb sticks, not keys. The box sits top-left, clear of the left stick.
+	// 0.3.2: on a phone you drag a finger anywhere to swim. The box sits top-left.
 	static const TCHAR* PhoneShort[] = {
-		TEXT("Left stick  swim,   right stick  turn"),
+		TEXT("Drag anywhere to swim.  Drag up or down to climb or dive."),
 		TEXT("Tap the map for the big map"),
 		TEXT("Tap here for more help"),
 	};
 	static const TCHAR* PhoneLines[] = {
+		TEXT("Swim:  put a finger down anywhere and drag the way to go"),
+		TEXT("Turn:  drag left or right;  further turns harder"),
+		TEXT("Up and down:  drag up to climb,  down to dive"),
+		TEXT("Speed:  drag further to go faster;  let go to glide to a stop"),
+		TEXT("Map:  tap it,  then tap a spot to go there;  a drag stops the trip"),
+		TEXT("Camera:  follows you;  tap View for other views"),
+		TEXT("Boat:  swim up under it,  tap to board;  drag to look around"),
+		TEXT("Hide this:  tap it"),
+	};
+	// 0.2.7 to 0.3.1: the thumb sticks, still there with the setting bTouchSticks or -FTSticks.
+	static const TCHAR* SticksShort[] = {
+		TEXT("Left stick  swim,   right stick  turn"),
+		TEXT("Tap the map for the big map"),
+		TEXT("Tap here for more help"),
+	};
+	static const TCHAR* SticksLines[] = {
 		TEXT("Left stick:  swim forward, back and sideways"),
 		TEXT("Right stick:  turn, and look up or down"),
 		TEXT("Up and down:  look that way and swim"),
@@ -504,10 +544,24 @@ void AFishtankHUD::DrawControls(float Scale, bool bFull)
 		TEXT("Hide this:  tap it"),
 	};
 	const bool bPhone = FishtankPhone::IsPhone();
-	const TCHAR* const* Lines = bPhone ? (bFull ? PhoneLines : PhoneShort) : (bFull ? PcLines : PcShort);
-	const int32 Count = bPhone
-		? (bFull ? static_cast<int32>(UE_ARRAY_COUNT(PhoneLines)) : static_cast<int32>(UE_ARRAY_COUNT(PhoneShort)))
-		: (bFull ? static_cast<int32>(UE_ARRAY_COUNT(PcLines)) : static_cast<int32>(UE_ARRAY_COUNT(PcShort)));
+	const bool bSticks = bPhone && FishtankPhone::UseSticks();
+	const TCHAR* const* Lines = nullptr;
+	int32 Count = 0;
+	if (bSticks)
+	{
+		Lines = bFull ? SticksLines : SticksShort;
+		Count = bFull ? static_cast<int32>(UE_ARRAY_COUNT(SticksLines)) : static_cast<int32>(UE_ARRAY_COUNT(SticksShort));
+	}
+	else if (bPhone)
+	{
+		Lines = bFull ? PhoneLines : PhoneShort;
+		Count = bFull ? static_cast<int32>(UE_ARRAY_COUNT(PhoneLines)) : static_cast<int32>(UE_ARRAY_COUNT(PhoneShort));
+	}
+	else
+	{
+		Lines = bFull ? PcLines : PcShort;
+		Count = bFull ? static_cast<int32>(UE_ARRAY_COUNT(PcLines)) : static_cast<int32>(UE_ARRAY_COUNT(PcShort));
+	}
 	UFont* Font = GEngine->GetMediumFont();
 	const float Line = 26.f * Scale;
 	const float X = 20.f * Scale;
@@ -723,4 +777,94 @@ FBox2D AFishtankHUD::DrawBoatPrompt(const FString& Text, float Scale)
 	DrawRect(Panel, Box.Min.X, Box.Min.Y, Box.Max.X - Box.Min.X, Box.Max.Y - Box.Min.Y);
 	DrawText(Text, BoatColour, X, Y, Font, TextScale);
 	return Box;
+}
+
+void AFishtankHUD::DrawRing(const FVector2D& At, float Radius, const FLinearColor& Colour, float Thick)
+{
+	constexpr int32 Sides = 24;
+	for (int32 k = 0; k < Sides; ++k)
+	{
+		const float A0 = 2.f * PI * k / Sides, A1 = 2.f * PI * (k + 1) / Sides;
+		DrawLine(At.X + FMath::Cos(A0) * Radius, At.Y + FMath::Sin(A0) * Radius, At.X + FMath::Cos(A1) * Radius, At.Y + FMath::Sin(A1) * Radius, Colour, Thick);
+	}
+}
+
+void AFishtankHUD::DrawSteer(float Scale)
+{
+	const AFishPawn* Fish = PlayerOwner ? Cast<AFishPawn>(PlayerOwner->GetPawn()) : nullptr;
+	if (!Fish || !Fish->UsesDragSteer())
+	{
+		return;
+	}
+	const float H = Canvas->ClipY;
+	FVector2D Start = FVector2D::ZeroVector, Now = FVector2D::ZeroVector;
+	if (bSteerTouch && FishtankPhone::IsPhone())
+	{
+		Start = SteerStart;
+		Now = SteerNow;
+	}
+	else if (Fish->HasFakeDrag())
+	{
+		// -FTDrag: drawn as if the finger went down a little below the middle of the screen.
+		Start = FVector2D(Canvas->ClipX * 0.5f, H * 0.62f);
+		Now = Start + Fish->GetFakeDrag() * H;
+	}
+	else
+	{
+		return;
+	}
+	const float Len = static_cast<float>((Now - Start).Size()) / FMath::Max(H, 1.f);
+	const float Speed = FMath::Clamp((Len - AFishPawn::SteerDead) / (AFishPawn::SteerFull - AFishPawn::SteerDead), 0.f, 1.f);
+	// The colours are already dimmed, so they look soft whether or not the canvas blends a line's alpha.
+	const FLinearColor RingColour(0.62f, 0.78f, 0.84f, 0.6f);
+	const FLinearColor FarColour(0.22f, 0.32f, 0.38f, 0.3f);
+	const FLinearColor DotColour(0.85f, 0.95f, 1.f, 0.7f);
+	// A soft ring where the finger went down, and a faint one as far out as full speed.
+	DrawRing(Start, H * 0.035f, RingColour, FMath::Max(2.f * Scale, 1.5f));
+	DrawRing(Start, H * AFishPawn::SteerFull, FarColour, FMath::Max(1.2f * Scale, 1.f));
+	// A line out to the finger, brighter the faster you swim, and a dot under it.
+	if (Speed > 0.f)
+	{
+		DrawLine(Start.X, Start.Y, Now.X, Now.Y, FLinearColor(0.35f, 0.45f, 0.5f, 0.4f) * (0.6f + 0.4f * Speed), FMath::Max(2.f * Scale, 1.5f));
+	}
+	const float D = H * 0.014f;
+	DrawRect(DotColour, Now.X - D, Now.Y - D * 0.6f, 2.f * D, 1.2f * D);
+	DrawRect(DotColour, Now.X - D * 0.6f, Now.Y - D, 1.2f * D, 2.f * D);
+	DrawRing(Now, D * 1.05f, RingColour, FMath::Max(1.5f * Scale, 1.f));
+}
+
+void AFishtankHUD::DrawFirstHint(float Scale)
+{
+	const AFishPawn* Fish = PlayerOwner ? Cast<AFishPawn>(PlayerOwner->GetPawn()) : nullptr;
+	constexpr float ShowFor = 8.f; // seconds
+	if (!FishtankPhone::IsPhone() || !Fish || !Fish->UsesDragSteer() || Fish->HasSteered() || Fish->IsAboard() || HintTime > ShowFor)
+	{
+		return;
+	}
+	// Two lines in the middle of the screen, a little low, fading out over the last second.
+	static const TCHAR* Lines[] = {
+		TEXT("Drag anywhere to swim."),
+		TEXT("Drag up or down to climb or dive."),
+	};
+	UFont* Font = GEngine->GetMediumFont();
+	const float TextScale = Scale * 1.3f;
+	const FLinearColor Fade(1.f, 1.f, 1.f, FMath::Clamp(ShowFor - HintTime, 0.f, 1.f));
+	float W = 0.f, LineH = 0.f;
+	for (const TCHAR* L : Lines)
+	{
+		float Lw = 0.f, Lh = 0.f;
+		GetTextSize(L, Lw, Lh, Font, TextScale);
+		W = FMath::Max(W, Lw);
+		LineH = FMath::Max(LineH, Lh);
+	}
+	const float Gap = LineH * 1.25f;
+	const float Y = Canvas->ClipY * 0.56f;
+	const float Margin = 18.f * Scale;
+	DrawRect(Panel * Fade, (Canvas->ClipX - W) * 0.5f - Margin, Y - Margin * 0.7f, W + 2.f * Margin, Gap + LineH + Margin * 1.4f);
+	for (int32 i = 0; i < static_cast<int32>(UE_ARRAY_COUNT(Lines)); ++i)
+	{
+		float Lw = 0.f, Lh = 0.f;
+		GetTextSize(Lines[i], Lw, Lh, Font, TextScale);
+		DrawText(Lines[i], (i == 0 ? Ink : Soft) * Fade, (Canvas->ClipX - Lw) * 0.5f, Y + i * Gap, Font, TextScale);
+	}
 }
