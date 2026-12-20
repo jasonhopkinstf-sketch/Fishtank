@@ -78,6 +78,8 @@ struct FSeaObstacle
 	int32 Feature = -1;
 	int32 Seed = 0;
 	float Roughness = 0.35f;
+	/** 0.3.3: how much the rock is pulled in below its middle (SeaShapes::Rock), for overhangs. */
+	float Undercut = 0.f;
 };
 
 /**
@@ -146,7 +148,18 @@ public:
 private:
 	struct FRidge { FVector2D A, B; float Width = 1000.f, Height = 0.f, Rock = 1.f; };
 	/** 0.3.1: one piece of a coral area's plan: where, how big, which of the area's kinds and colours. */
-	struct FCoralSpot { FVector2D At; float Size = 50.f; int32 Kind = 0; int32 Colour = 0; int32 Index = 0; };
+	struct FCoralSpot
+	{
+		FVector2D At;
+		float Size = 50.f;
+		int32 Kind = 0;
+		int32 Colour = 0;
+		int32 Index = 0;
+		/** 0.3.3: on a rock's side: which rock (an index into Obstacles, -1 for a spot stood on from above). */
+		int32 Rock = -1;
+		/** 0.3.3: and where on it, as a direction from its middle in the rock's own frame (see SeaShapes::RockPoint). */
+		FVector3f Dir = FVector3f::UpVector;
+	};
 	/**
 	 * 0.3.1: where a coral area's pieces go. They grow in clumps ("clusters", each "spread" metres across), most
 	 * clumps on the rocks in or beside the area ("onRock", the share of them) and the rest on the area's own spots;
@@ -154,8 +167,17 @@ private:
 	 * (or "count") is how many. Count >= 0 overrides that.
 	 */
 	TArray<FCoralSpot> CoralPlan(const TSharedPtr<class FJsonObject>& O, int32 Seed, int32 Count = -1) const;
+	/**
+	 * 0.3.3: where a side spot's coral stands on its rock (cm, world) and which way is out from the rock there, or
+	 * false if that place is buried in the sand or inside another rock.
+	 */
+	bool SideSpot(const FCoralSpot& Spot, FVector3f& OutAt, FVector3f& OutOut) const;
 	void PlaceRocks();
-	void AddRock(int32 Feature, const FVector2D& At, const FVector& Radii, float Yaw, float Sink, bool bPile, float Lift, int32 Seed, float Roughness);
+	/**
+	 * 0.3.3: CapVary (cm) is how far below RockTop this rock's highest point may be held, varying along the reef and
+	 * from rock to rock, so reef tops make a skyline rather than one flat level; Undercut makes an overhang.
+	 */
+	void AddRock(int32 Feature, const FVector2D& At, const FVector& Radii, float Yaw, float Sink, bool bPile, float Lift, int32 Seed, float Roughness, float Undercut = 0.f, float CapVary = 0.f);
 	float RidgeLift(float X, float Y, float* OutRockiness = nullptr) const;
 
 	TSharedPtr<class FJsonObject> Root;

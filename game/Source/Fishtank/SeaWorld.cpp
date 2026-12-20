@@ -147,9 +147,12 @@ void ASeaWorld::Build(const FSeaLayout& Layout)
 	}
 
 	// 0.3.1: small and swaying coral casts no shadow, and coral far off stops being drawn (sooner on a phone).
-	auto Dress = [bPhone](UPrimitiveComponent* C, const FSeaPiece& Piece)
+	// 0.3.3: below quality level 2, kelp casts no shadow: it sways, so its shadow has to be drawn again every frame
+	// wherever it falls (about 0.5 to 1.5 ms with a kelp bed in view; nothing at the start view).
+	const bool bSwayShadows = FishtankQuality::Level() >= 2;
+	auto Dress = [bPhone, bSwayShadows](UPrimitiveComponent* C, const FSeaPiece& Piece)
 	{
-		C->SetCastShadow(Piece.bShadow);
+		C->SetCastShadow(Piece.bShadow && (bSwayShadows || Piece.Surface != ESeaSurface::Kelp));
 		if (Piece.CullDistance > 0.f)
 		{
 			C->SetCullDistance(Piece.CullDistance * (bPhone ? PhoneCullScale : 1.f));

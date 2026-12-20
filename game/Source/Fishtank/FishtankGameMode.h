@@ -47,7 +47,7 @@ private:
 	void HideSeaPartsForTest(AActor* Sea) const;
 	/** Light from the water around dims with depth: set from how deep the camera is. */
 	void SetDepthLight();
-	/** 0.3.0: once the player's fish is in, the -FTView, -FTBoat and -FTMapGo test switches. */
+	/** 0.3.0: once the player's fish is in, the -FTView, -FTBoat and -FTMapGo test switches (0.3.2: and -FTDrag). */
 	void ApplyStartSwitches();
 	/** With a screenshot, writes the render settings beside it, so a packaged run can be compared with the editor's. */
 	void WriteSettingsNote() const;
@@ -79,7 +79,7 @@ private:
 	FRotator ShotView = FRotator::ZeroRotator;
 	bool bShotCam = false;
 	bool bShotHud = false; // -FTHud: keep the controls and map in the screenshot (0.2.0)
-	// 0.3.0, for screenshots of the new round: -FTView=N starts in camera view N (0 behind, 1 close behind, 2 side-on,
+	// 0.3.0, for screenshots of the new round: -FTView=N starts in camera view N (0.3.3: 0 three-quarter, 1 close up, 2 side-on,
 	// 3 slow orbit), -FTBoat starts aboard the glass-bottom boat, and -FTMapGo=x,y (metres, as in sea.json) starts a
 	// trip to that spot as if it was picked on the big map. With -FTCam the trip starts from the -FTCam spot.
 	int32 StartView = -1;
@@ -87,6 +87,10 @@ private:
 	bool bStartMap = false; // 0.3.1: -FTMap
 	bool bStartMapGo = false;
 	FVector2D StartMapGo = FVector2D::ZeroVector; // cm
+	// 0.3.2: -FTDrag=dx,dy, a phone drag held all the time (screen heights), from the -FTCam spot if there is one.
+	bool bStartDrag = false;
+	FVector2D StartDrag = FVector2D::ZeroVector;
+	float StartDragFor = 0.f; // 0.3.3: -FTDragFor=seconds, how long the -FTDrag drag is held (0: for ever)
 	bool bStartDone = false;
 	// 0.1.9: parts of the water's look switched off for a test shot, to find which part looks different once packaged:
 	// -FTOff=fog,volfog,sky,fill,caustics,dome,surface,lumen,post,fixedexposure (any of them, comma-separated).
@@ -96,8 +100,13 @@ private:
 	TSet<FString> Off;
 	/** 0.2.1 frame-rate tests: console settings from -FTCvars="name=value;name=value", applied at start. */
 	TArray<TPair<FString, FString>> TestCvars;
-	/** 0.2.2: the sun's width in degrees; -FTSunAngle=x overrides it for tests. */
-	float SunAngle = 1.f;
+	/**
+	 * 0.2.2: the sun's width in degrees; -FTSunAngle=x overrides it for tests. 0.3.3: 2.5 (was 1). Light under water is
+	 * spread out, so shadows should be soft; at 1 degree they were hard, showing the shadow map's steps and straight
+	 * edges (the blocky shadows seen through the boat's glass). 0.2.2 narrowed it because the seabed shadowed itself in
+	 * saw-edged patches with a wide sun, but since 0.2.4 the seabed casts no shadow at all.
+	 */
+	float SunAngle = 2.5f;
 	bool IsOff(const TCHAR* Part) const { return Off.Contains(Part); }
 	float Clock = 0.f;
 	int32 ShotStage = 0;

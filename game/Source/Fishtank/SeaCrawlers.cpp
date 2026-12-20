@@ -45,7 +45,10 @@ void ASeaCrawlers::Build(const FSeaLayout& InLayout, ASeaLife* InLife)
 		M->SetMaterial(0, Mat);
 		M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		M->NumCustomDataFloats = 3;
-		M->SetCastShadow(bShadow);
+		// 0.3.3: no moving shadows below quality level 2, and crawlers (a few cm to a metre long) stop being drawn
+		// past 40 m (28 m on a phone), where they are a pixel or two in the blue.
+		M->SetCastShadow(bShadow && FishtankQuality::Level() >= 2);
+		M->SetCullDistances(FishtankPhone::IsPhone() ? 2200 : 3200, FishtankPhone::IsPhone() ? 2800 : 4000);
 		M->SetupAttachment(RootComponent);
 		M->RegisterComponent();
 		AddInstanceComponent(M);

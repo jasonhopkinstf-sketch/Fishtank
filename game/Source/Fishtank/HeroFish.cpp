@@ -382,15 +382,21 @@ namespace HeroFishShapes
 		const float Sink = 0.022f * L;
 
 		// Tail: a wide fan, its root well inside the tail root; forked or rounded by K.Fork.
+		// 0.3.3: cupped. A flat sheet seen edge-on (from below, above or straight behind) was a hairline needle out of
+		// the tail, a "spike" in the 0.3.2 test shots. Now the upper and lower lobes curl a little to one side, more
+		// toward the edge (the middle rays stay in line), as a real tail fan does, so edge-on it reads as a narrow
+		// curved fan. Side-on the outline is the same.
 		const float TailX = XOf(1.f);
 		const float TailMid = MidOf(1.f, K, H);
 		const float RootH = 0.5f * H * Fullness(1.f, K) * 0.9f;
+		const float Cup = 0.06f * L * K.TailFin;
 		FinSheet(M, FinTail, S, L, 30, 10,
 			[&](float A) { return FVector3f(TailX + 0.03f * L, 0.f, TailMid + FMath::Lerp(-RootH, RootH, A)); },
 			[&](float A) {
 				const float Z = TailMid + FMath::Lerp(-0.33f, 0.33f, A) * L * K.TailFin;
 				const float Fork = K.Fork * L * FMath::Cos(A * 2.f * PI);
-				return FVector3f(TailX - 0.3f * L * K.TailFin - Fork, 0.f, Z);
+				const float Lobe = (2.f * A - 1.f) * (2.f * A - 1.f);
+				return FVector3f(TailX - 0.3f * L * K.TailFin - Fork, Cup * Lobe, Z);
 			});
 
 		// Dorsal: along the back, tall in front, sweeping back; its root sunk into the keel.

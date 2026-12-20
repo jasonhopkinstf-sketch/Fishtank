@@ -46,6 +46,25 @@ void FSeaMesh::ComputeNormals()
 	}
 }
 
+void FSeaMesh::SmoothNormals(int32 Passes)
+{
+	for (int32 Pass = 0; Pass < Passes; ++Pass)
+	{
+		TArray<FVector3f> Sum = N;
+		for (int32 k = 0; k + 2 < I.Num(); k += 3)
+		{
+			const int32 A = I[k], B = I[k + 1], Cc = I[k + 2];
+			Sum[A] += N[B] + N[Cc];
+			Sum[B] += N[A] + N[Cc];
+			Sum[Cc] += N[A] + N[B];
+		}
+		for (int32 v = 0; v < P.Num(); ++v)
+		{
+			N[v] = Sum[v].GetSafeNormal(UE_SMALL_NUMBER, N[v]);
+		}
+	}
+}
+
 void FSeaMesh::Append(const FSeaMesh& Other)
 {
 	const int32 Base = P.Num();
@@ -263,28 +282,49 @@ namespace SeaShapes
 {
 	using namespace SeaNoise;
 
-	FSeaMesh Rock(const FVector3f& Radii, int32 Seed, float Roughness, int32 Detail)
+	FVector3f RockPoint(const FVector3f& Radii, int32 Seed, float Roughness, int32 Detail, const FVector3f& Dir, float Undercut)
 	{
-		FSeaMesh M = IcoSphere(FMath::Clamp(Detail, 1, 6));
+		const FVector3f D = Dir.GetSafeNormal(UE_SMALL_NUMBER, FVector3f::UpVector);
 		const FVector3f Offset(Rand(1, Seed) * 50.f, Rand(2, Seed) * 50.f, Rand(3, Seed) * 50.f);
 		// Larger rocks get more, finer breaks: the noise is in metres of rock, not fractions of it.
 		const float Scale = FMath::Max(Radii.X, FMath::Max(Radii.Y, Radii.Z)) / 100.f;
+		const FVector3f Q = D * (1.2f + 0.25f * Scale) + Offset;
+		// 0.3.3: no noise finer than the triangles can show (it read as facets and spikes): one octave fewer for each
+		// step less detail, and the sharp breaks are gentler on small, coarsely cut rocks.
+		const int32 Detail1 = FMath::Clamp(Detail, 1, 6);
+		const float Lumps = Fbm(Q, FMath::Clamp(Detail1, 2, 5), Seed);
+		const float Breaks = Ridged(Q * 1.7f, Detail1 >= 5 ? 3 : 2, Seed + 7) - 0.5f;
+		// Rock breaks in shelves: a little stepping in height reads as strata. 0.3.3: a soft notch, not a hard step
+		// (the step was a crease in the light).
+		const float Band = FMath::Frac(D.Z * (2.f + Rand(4, Seed) * 3.f));
+		const float Shelf = -0.04f * FMath::Exp(-FMath::Square((Band - 0.07f) / 0.06f));
+		float r = 1.f + Roughness * (0.7f * Lumps + (Detail1 >= 4 ? 0.55f : 0.4f) * Breaks) + Shelf * Roughness;
+		r = FMath::Max(r, 0.35f);
+		FVector3f Pos = D * Radii * r;
+		if (Undercut > 0.f)
+		{
+			// Pulled in below the middle and a little wider just above it: a ledge with a hollow under it.
+			const float In = 1.f - FMath::SmoothStep(-0.7f, 0.1f, D.Z);
+			const float Lip = FMath::SmoothStep(-0.1f, 0.35f, D.Z) * (1.f - FMath::SmoothStep(0.45f, 0.95f, D.Z));
+			const float Across = (1.f - Undercut * In) * (1.f + 0.3f * Undercut * Lip);
+			Pos.X *= Across;
+			Pos.Y *= Across;
+		}
+		return Pos;
+	}
+
+	FSeaMesh Rock(const FVector3f& Radii, int32 Seed, float Roughness, int32 Detail, float Undercut)
+	{
+		FSeaMesh M = IcoSphere(FMath::Clamp(Detail, 1, 6));
 		for (int32 v = 0; v < M.Num(); ++v)
 		{
-			const FVector3f D = M.P[v];
-			const FVector3f Q = D * (1.2f + 0.25f * Scale) + Offset;
-			const float Lumps = Fbm(Q, 5, Seed);
-			const float Breaks = Ridged(Q * 1.7f, 3, Seed + 7) - 0.5f;
-			// Rock breaks in shelves: a little stepping in height reads as strata.
-			const float Shelf = FMath::Frac(D.Z * (2.f + Rand(4, Seed) * 3.f)) < 0.15f ? -0.04f : 0.f;
-			float r = 1.f + Roughness * (0.7f * Lumps + 0.55f * Breaks) + Shelf * Roughness;
-			r = FMath::Max(r, 0.35f);
-			FVector3f Pos = D * Radii * r;
-			M.P[v] = Pos;
+			M.P[v] = RockPoint(Radii, Seed, Roughness, Detail, M.P[v], Undercut);
 			// No sway: rocks, and the bodies of kina, sponges and the like, stay put.
 			M.UV[v] = FVector2f::ZeroVector;
 		}
 		M.ComputeNormals();
+		// 0.3.3: rougher rock is softened more in the light, so it reads as worn stone, not cut facets.
+		M.SmoothNormals(Roughness >= 0.3f ? 2 : 1);
 		return M;
 	}
 
@@ -328,6 +368,7 @@ namespace SeaShapes
 			}
 		}
 		M.ComputeNormals();
+		M.SmoothNormals(1); // 0.3.3: worn stone, not facets
 		return M;
 	}
 
@@ -856,7 +897,15 @@ namespace SeaShapes
 	FSeaMesh Coral(ECoral Kind, float Size, const FLinearColor& Colour, int32 Seed)
 	{
 		FSeaMesh M;
-		const FLinearColor Tip = FLinearColor(FMath::Min(Colour.R * 1.4f + 0.1f, 1.f), FMath::Min(Colour.G * 1.4f + 0.1f, 1.f), FMath::Min(Colour.B * 1.4f + 0.1f, 1.f));
+		// 0.3.3: the tips are a brighter, still saturated version of the colour (they were lifted towards white, which
+		// read as pastel), and the bases and undersides are deeper (Deep), so each piece has shape and depth.
+		const FLinearColor Tip = FLinearColor(FMath::Min(Colour.R * 1.45f + 0.03f, 1.f), FMath::Min(Colour.G * 1.45f + 0.03f, 1.f), FMath::Min(Colour.B * 1.45f + 0.03f, 1.f));
+		const FLinearColor Deep = Shade(Colour, 0.42f);
+		// From the base (0) through the colour (0.5) to the tip (1).
+		auto Grade = [&Colour, &Tip, &Deep](float t)
+		{
+			return t < 0.5f ? FMath::Lerp(Deep, Colour, t * 2.f) : FMath::Lerp(Colour, Tip, t * 2.f - 1.f);
+		};
 		switch (Kind)
 		{
 		case ECoral::Branch:
@@ -869,8 +918,8 @@ namespace SeaShapes
 			{
 				const FBranch Br = Todo.Pop(EAllowShrinking::No);
 				const FVector3f To = Br.From + Br.Dir * Br.Len;
-				const float t0 = Br.Depth / 4.f, t1 = (Br.Depth + 1) / 4.f;
-				Tube(M, Br.From, To, Br.R, Br.R * 0.72f, 6, FMath::Lerp(Colour, Tip, t0), FMath::Lerp(Colour, Tip, t1));
+				const float t0 = Br.Depth / 5.f, t1 = (Br.Depth + 1) / 5.f;
+				Tube(M, Br.From, To, Br.R, Br.R * 0.72f, 6, Grade(t0), Grade(t1));
 				++Count;
 				if (Br.Depth < 4)
 				{
@@ -894,7 +943,7 @@ namespace SeaShapes
 		}
 		case ECoral::Table:
 		{
-			Tube(M, FVector3f::ZeroVector, FVector3f(0.f, 0.f, Size * 0.28f), Size * 0.07f, Size * 0.05f, 8, Shade(Colour, 0.7f), Colour);
+			Tube(M, FVector3f::ZeroVector, FVector3f(0.f, 0.f, Size * 0.28f), Size * 0.07f, Size * 0.05f, 8, Deep, Shade(Colour, 0.7f));
 			const int32 Rings = 10, Round = 36;
 			for (int32 Face = 0; Face < 2; ++Face)
 			{
@@ -906,7 +955,7 @@ namespace SeaShapes
 						const float a = 2.f * PI * s / Round;
 						const float Rad = Size * 0.5f * r / Rings * (1.f + 0.12f * Fbm(FVector3f(FMath::Cos(a), FMath::Sin(a), 0.f) * 2.f, 3, Seed));
 						const float Z = Size * 0.28f + Size * 0.06f * (r / static_cast<float>(Rings)) * (r / static_cast<float>(Rings)) + (Face == 0 ? 3.f : -3.f);
-						M.Add(FVector3f(FMath::Cos(a) * Rad, FMath::Sin(a) * Rad, Z), FVector2f::ZeroVector, Face == 0 ? FMath::Lerp(Colour, Tip, static_cast<float>(r) / Rings) : Shade(Colour, 0.6f));
+						M.Add(FVector3f(FMath::Cos(a) * Rad, FMath::Sin(a) * Rad, Z), FVector2f::ZeroVector, Face == 0 ? Grade(0.3f + 0.7f * r / Rings) : Shade(Colour, 0.35f));
 					}
 				}
 				for (int32 r = 0; r < Rings; ++r)
@@ -936,15 +985,21 @@ namespace SeaShapes
 			{
 				// Winding grooves.
 				const float g = Ridged(M.P[v] / (Size * 0.08f), 2, Seed);
-				M.C[v] = FMath::Lerp(Shade(Colour, 0.55f), Tip, FMath::SmoothStep(0.55f, 0.85f, g));
+				M.C[v] = FMath::Lerp(Deep, Tip, FMath::SmoothStep(0.5f, 0.85f, g));
 			}
 			break;
 		}
 		case ECoral::Fan:
 		{
 			// A sea fan: a flat net of branches across the current. Both faces are drawn by the material.
+			// 0.3.3: from a distance the bare net of thin twigs read as a pale see-through triangle (the build PC's
+			// "pale triangles at the foot of the far reef"). Now a fine web fills the fan behind its twigs, a deeper shade
+			// of its colour, so it reads as a solid lace fan; the twigs are a little thicker and sit just in front of and
+			// behind the web (so the two never flicker against each other), deeper at the trunk and bright at the edge.
 			struct FTwig { FVector2f From; FVector2f Dir; float Len; float W; int32 Depth; };
-			TArray<FTwig> Todo = { { FVector2f(0.f, 0.f), FVector2f(0.f, 1.f), Size * 0.3f, Size * 0.025f, 0 } };
+			TArray<FTwig> Todo = { { FVector2f(0.f, 0.f), FVector2f(0.f, 1.f), Size * 0.3f, Size * 0.032f, 0 } };
+			TArray<FVector2f> Tips;
+			const float Gap = FMath::Max(Size * 0.006f, 0.4f);
 			int32 Count = 0;
 			while (Todo.Num() && Count < 300)
 			{
@@ -952,12 +1007,15 @@ namespace SeaShapes
 				const FVector2f To = Tw.From + Tw.Dir * Tw.Len;
 				const FVector2f Side(-Tw.Dir.Y * Tw.W, Tw.Dir.X * Tw.W);
 				const float Sway0 = Tw.From.Y / Size, Sway1 = To.Y / Size;
-				const FLinearColor C0 = FMath::Lerp(Colour, Tip, Tw.Depth / 6.f), C1 = FMath::Lerp(Colour, Tip, (Tw.Depth + 1) / 6.f);
-				const int32 a = M.Add(FVector3f(0.f, Tw.From.X - Side.X, Tw.From.Y - Side.Y), FVector2f(0.f, Sway0 * 0.3f), C0);
-				const int32 b = M.Add(FVector3f(0.f, Tw.From.X + Side.X, Tw.From.Y + Side.Y), FVector2f(0.f, Sway0 * 0.3f), C0);
-				const int32 c = M.Add(FVector3f(0.f, To.X + Side.X * 0.7f, To.Y + Side.Y * 0.7f), FVector2f(0.f, Sway1 * 0.3f), C1);
-				const int32 d = M.Add(FVector3f(0.f, To.X - Side.X * 0.7f, To.Y - Side.Y * 0.7f), FVector2f(0.f, Sway1 * 0.3f), C1);
-				M.Quad(a, b, c, d);
+				const FLinearColor C0 = Grade(0.2f + 0.8f * Tw.Depth / 7.f), C1 = Grade(0.2f + 0.8f * (Tw.Depth + 1) / 7.f);
+				for (const float X : { Gap, -Gap })
+				{
+					const int32 a = M.Add(FVector3f(X, Tw.From.X - Side.X, Tw.From.Y - Side.Y), FVector2f(0.f, Sway0 * 0.3f), C0);
+					const int32 b = M.Add(FVector3f(X, Tw.From.X + Side.X, Tw.From.Y + Side.Y), FVector2f(0.f, Sway0 * 0.3f), C0);
+					const int32 c = M.Add(FVector3f(X, To.X + Side.X * 0.7f, To.Y + Side.Y * 0.7f), FVector2f(0.f, Sway1 * 0.3f), C1);
+					const int32 d = M.Add(FVector3f(X, To.X - Side.X * 0.7f, To.Y - Side.Y * 0.7f), FVector2f(0.f, Sway1 * 0.3f), C1);
+					M.Quad(a, b, c, d);
+				}
 				++Count;
 				if (Tw.Depth < 6)
 				{
@@ -968,6 +1026,34 @@ namespace SeaShapes
 						Todo.Add({ To, Dir.GetSafeNormal(), Tw.Len * 0.8f, Tw.W * 0.75f, Tw.Depth + 1 });
 					}
 				}
+				else
+				{
+					Tips.Add(To);
+				}
+			}
+			// The web: a fan of triangles from the top of the trunk out to the twigs' tips, in order round it (the angle
+			// is measured from straight up, so the order only wraps round below the trunk, where no tip grows).
+			const FVector2f Hub(0.f, Size * 0.3f);
+			Tips.Sort([&Hub](const FVector2f& A, const FVector2f& B)
+			{
+				return FMath::Atan2(A.X - Hub.X, A.Y - Hub.Y) < FMath::Atan2(B.X - Hub.X, B.Y - Hub.Y);
+			});
+			if (Tips.Num() >= 2)
+			{
+				const FLinearColor WebIn = Shade(Deep, 0.9f), WebOut = Shade(Colour, 0.75f);
+				const int32 h = M.Add(FVector3f(0.f, Hub.X, Hub.Y), FVector2f(0.f, Hub.Y / Size * 0.3f), WebIn);
+				int32 Prev = -1;
+				for (const FVector2f& T : Tips)
+				{
+					// A little in from the tip, so the twigs' bright ends stand out past the web's edge.
+					const FVector2f E = Hub + (T - Hub) * 0.93f;
+					const int32 e = M.Add(FVector3f(0.f, E.X, E.Y), FVector2f(0.f, E.Y / Size * 0.3f), WebOut);
+					if (Prev >= 0)
+					{
+						M.Tri(h, Prev, e);
+					}
+					Prev = e;
+				}
 			}
 			break;
 		}
@@ -976,7 +1062,7 @@ namespace SeaShapes
 			M = Rock(FVector3f(Size * 0.22f, Size * 0.22f, Size * 0.12f), Seed, 0.05f, 2);
 			for (FLinearColor& Col : M.C)
 			{
-				Col = Shade(Colour, 0.6f);
+				Col = Deep;
 			}
 			const int32 Arms = 48;
 			for (int32 k = 0; k < Arms; ++k)
@@ -998,7 +1084,7 @@ namespace SeaShapes
 				const FVector3f Base(FMath::Cos(a) * Size * 0.12f, FMath::Sin(a) * Size * 0.12f, 0.f);
 				const float H = Size * (0.4f + 0.6f * Rand(k + 10, Seed));
 				const FVector3f Lean(FMath::Cos(a) * H * 0.15f, FMath::Sin(a) * H * 0.15f, H);
-				Tube(M, Base, Base + Lean, Size * 0.07f, Size * 0.09f, 10, Shade(Colour, 0.7f), Colour, Rand(k, Seed), 0.f, 0.15f);
+				Tube(M, Base, Base + Lean, Size * 0.07f, Size * 0.09f, 10, Deep, Tip, Rand(k, Seed), 0.f, 0.15f);
 			}
 			break;
 		}
@@ -1008,7 +1094,8 @@ namespace SeaShapes
 			for (int32 v = 0; v < M.Num(); ++v)
 			{
 				M.P[v].Z += Size * 0.25f;
-				M.C[v] = FMath::Lerp(Shade(Colour, 0.75f), Tip, 0.3f * (1.f + Fbm(M.P[v] / (Size * 0.1f), 2, Seed)));
+				// Deeper low down, the colour higher up, the tip colour in the pores' rims.
+				M.C[v] = FMath::Lerp(Grade(FMath::Clamp(M.P[v].Z / (Size * 0.9f), 0.f, 0.5f)), Tip, 0.3f * (1.f + Fbm(M.P[v] / (Size * 0.1f), 2, Seed)));
 				M.UV[v] = FVector2f(0.f, 0.f);
 			}
 			break;

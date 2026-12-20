@@ -19,6 +19,11 @@ $runs = [ordered]@{
     novolfog  = @('volfog', '')
     shadow3   = @('', 'sg.ShadowQuality=3')
     gi3       = @('', 'sg.GlobalIlluminationQuality=3;sg.ReflectionQuality=3')
+    # 0.3.3: the quality levels (2 is 'asis' on a PC), full resolution, and the 0.3.2 narrow sun, to measure each saving.
+    q1        = @('', '', 1)
+    q0        = @('', '', 0)
+    res100    = @('', 'r.ScreenPercentage=100')
+    sun1      = @('', '', -1, '1')
 }
 
 New-Item -ItemType Directory -Force -Path 'shots\perf' | Out-Null
@@ -26,8 +31,10 @@ $rows = @()
 foreach ($name in $runs.Keys) {
     if ($Only.Count -and $Only -notcontains $name) { continue }
     $off = $runs[$name][0]; $cv = $runs[$name][1]
+    $q = if ($runs[$name].Count -gt 2) { $runs[$name][2] } else { -1 }
+    $sun = if ($runs[$name].Count -gt 3) { $runs[$name][3] } else { '' }
     $png = "shots\perf\$name.png"
-    & "$PSScriptRoot\shot-packaged.ps1" -Out $png -At '0,-60,-3' -Yaw 90 -Pitch -5 -Off $off -Cvars $cv | Out-Null
+    & "$PSScriptRoot\shot-packaged.ps1" -Out $png -At '0,-60,-3' -Yaw 90 -Pitch -5 -Off $off -Cvars $cv -Quality $q -SunAngle $sun | Out-Null
     $note = "shots\perf\$name.txt"
     $avg = ''; $low = ''; $fish = ''
     if (Test-Path $note) {
