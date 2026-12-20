@@ -1255,8 +1255,7 @@ namespace SeaShapes
 			if (Tips.Num() >= 2)
 			{
 				// 0.3.4: solid lace. The web is cut into three bands out from the hub, each its own shade (deep, a brighter
-				// lace band, then the colour), so the fan reads as patterned and opaque. Vertex alpha tells the material how
-				// much light comes through (LifeColourCode's Sub): little, so a fan against the light doesn't glow pale.
+				// lace band, then the colour), so the fan reads as patterned and opaque.
 				const FLinearColor WebIn = Shade(Deep, 0.9f), WebOut = Shade(Colour, 0.75f);
 				const float Ring[] = { 0.f, 0.45f, 0.72f, 0.93f };
 				const FLinearColor RingCol[] = { WebIn, Shade(Colour, 0.55f), Shade(Tip, 0.85f), WebOut };
@@ -1267,9 +1266,7 @@ namespace SeaShapes
 					for (int32 r = 0; r < 4; ++r)
 					{
 						const FVector2f E = Hub + (Tips[t] - Hub) * Ring[r];
-						FLinearColor Col = RingCol[r];
-						Col.A = 0.35f;
-						Here.Add(M.Add(FVector3f(0.f, E.X, E.Y), FVector2f(0.f, E.Y / Size * 0.3f), Col));
+						Here.Add(M.Add(FVector3f(0.f, E.X, E.Y), FVector2f(0.f, E.Y / Size * 0.3f), RingCol[r]));
 					}
 					if (Prev.Num() == 4)
 					{
