@@ -1010,17 +1010,17 @@ return float3(0.0, wave + flutter, 0.0);
 			Finish(M);
 		}
 		{
-			// 0.3.0: the boat's glass floor: clear with a faint blue-green tint, glossy, lit, seen from both sides.
+			// 0.3.0: the boat's glass floor: clear with a faint blue-green tint, seen from both sides.
+			// 0.3.4: unlit and barely there. Lit by the bright sun at 15% opacity, the pale glass laid a milky veil over the
+			// whole boat view; now it only darkens and tints what is under it a little (6%), and costs no lighting.
 			UMaterial* M = FreshMaterial(TEXT("M_SeaGlass"));
 			M->bUsedWithNanite = false;
 			M->TwoSided = true;
 			M->BlendMode = BLEND_Translucent;
-			M->TranslucencyLightingMode = TLM_Surface;
-			UMaterialExpressionCustom* C = Custom(M, TEXT("return float3(0.7, 0.88, 0.9);"), CMOT_Float3, {});
-			UMaterialEditingLibrary::ConnectMaterialProperty(C, TEXT(""), MP_BaseColor);
-			UMaterialEditingLibrary::ConnectMaterialProperty(Const(M, 0.15f, 200), TEXT(""), MP_Opacity);
-			UMaterialEditingLibrary::ConnectMaterialProperty(Const(M, 0.05f, 300), TEXT(""), MP_Roughness);
-			UMaterialEditingLibrary::ConnectMaterialProperty(Const(M, 0.8f, 400), TEXT(""), MP_Specular);
+			M->SetShadingModel(MSM_Unlit);
+			UMaterialExpressionCustom* C = Custom(M, TEXT("return float3(0.01, 0.05, 0.06);"), CMOT_Float3, {});
+			UMaterialEditingLibrary::ConnectMaterialProperty(C, TEXT(""), MP_EmissiveColor);
+			UMaterialEditingLibrary::ConnectMaterialProperty(Const(M, 0.06f, 200), TEXT(""), MP_Opacity);
 			Finish(M);
 		}
 		return Out;
