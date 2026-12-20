@@ -669,31 +669,55 @@ col = lerp(col, col * 0.3, gline * 0.85);
 col += col * 0.35 * glit;
 float gTilt = 0.7 * (1 - smoothstep(0.0, 0.012, abs(gd))) * gm;
 
-// Scales: overlapping rows, smaller at the head and tail and larger mid-flank (the rows bunch where dens is high),
-// each row nudged and each scale a little off the grid and its own size, so they don't read as a brick wall.
+// Scales: overlapping rows, smaller at the head and tail and larger mid-flank (the rows bunch where dens is high).
+// 0.3.4: up close they read as a coarse grid of beads (40 along the body, 18 rows, each a dome with a hard ring). Now
+// they are finer (64 along, 28 rows) and overlap like roof tiles: of the scales whose disc covers a point (its own row
+// and the rows either side, three along each), the one nearest the head lies on top, as on a real fish, so only the
+// tail-side arc of each scale shows, as a soft line. Each is a gently domed plate, a little lighter toward its free
+// edge, with a faint sheen that shifts from pale cyan to gold from scale to scale; one in ten glints as the fish turns.
 float dens = 1.0 + 0.42 * cos(6.2832 * u);
 float su = u + 0.42 * sin(6.2832 * u) / 6.2832;
-float2 s2 = float2(su * 40.0 + 0.5 * (n2 - 0.5), (v - 0.5) * 18.0 * dens + 0.45 * (n1 - 0.5));
+float2 s2 = float2(su * 64.0 + 0.4 * (n2 - 0.5), (v - 0.5) * 28.0 * dens + 0.35 * (n1 - 0.5));
 float srow2 = floor(s2.y);
-s2.x += 0.5 * fmod(abs(srow2), 2.0) + 0.18 * (frac(sin(srow2 * 78.23) * 43758.5453) - 0.5);
-float2 cid = floor(s2);
-float hc = frac(sin(dot(cid, float2(12.99, 78.23))) * 43758.5453);
+float bestX = 1.0e6;
+float2 cell = float2(0.0, 0.0);
+float hc = 0.0;
+float found = 0.0;
+[unroll] for (int ry = -1; ry <= 1; ry++)
+{
+  float trow = srow2 + ry;
+  float stag = 0.5 * fmod(abs(trow), 2.0) + 0.18 * (frac(sin(trow * 78.23) * 43758.5453) - 0.5);
+  float scol = floor(s2.x - stag);
+  [unroll] for (int rx = -1; rx <= 1; rx++)
+  {
+    float2 tid = float2(scol + rx, trow);
+    float th = frac(sin(dot(tid, float2(12.99, 78.23))) * 43758.5453);
+    float2 ctr = float2(tid.x + 0.5 + stag + (th - 0.5) * 0.08, trow + 0.5);
+    float trad = lerp(0.68, 0.78, frac(th * 13.7));
+    float2 off = (s2 - ctr) * float2(1.0, 1.15) / trad;
+    if (dot(off, off) < 1.0 && ctr.x < bestX) { bestX = ctr.x; cell = off; hc = th; found = 1.0; }
+  }
+}
 float hc2 = frac(hc * 13.7);
-float2 cell = (frac(s2) - float2(0.35, 0.5) + (float2(hc, hc2) - 0.5) * 0.1) / lerp(0.88, 1.12, hc2);
 float scaleOn = smoothstep(ug + 0.005, ug + 0.06, u) * (1 - smoothstep(0.95, 1.0, u));
-float lift = saturate(1.0 - length(cell) * 1.6);
-float rim = smoothstep(0.36, 0.5, length(cell)) * scaleOn;
-// About one scale in five is tipped further and smoother, so it flashes as the fish turns.
-float glinty = step(0.8, hc) * scaleOn;
-float tilt = lerp(1.0, 1.8, glinty);
-float3 nrm = normalize(float3((cell.x * 1.1 + 0.25 + (hc2 - 0.5) * 0.5 * glinty) * scaleOn * tilt + gTilt, cell.y * 0.9 * scaleOn * tilt, 1.0));
-col *= 1.0 - 0.22 * rim;
-col += float3(0.05, 0.1, 0.18) * lift * scaleOn;
-float twinkle = glinty * pow(saturate(sin(Time * 1.3 + hc * 40.0)), 12.0) * lift * lift;
-Rough = lerp(lerp(0.28, 0.4, rim), 0.1, glinty * lift);
-Spec = saturate(lerp(0.55, 0.85, lift * scaleOn) + 0.15 * glinty);
+float sd2 = length(cell);
+// The free edge: only the tail-side arc of the top scale shows (its front is under the scale ahead).
+float back = smoothstep(-0.2, 0.5, cell.x);
+float rim = (smoothstep(0.72, 0.97, sd2) * back * found + (1.0 - found) * 0.5) * scaleOn;
+float lift = saturate(1.0 - sd2);
+float shade = lerp(0.94, 1.04, smoothstep(-0.6, 0.6, cell.x));
+float glinty = step(0.9, hc) * scaleOn;
+float tilt = lerp(1.0, 1.5, glinty);
+float3 nrm = normalize(float3((cell.x * 0.35 + 0.08 + (hc2 - 0.5) * 0.3 * glinty) * scaleOn * tilt + gTilt, cell.y * 0.3 * scaleOn * tilt, 1.0));
+col *= lerp(1.0, shade, scaleOn);
+col *= 1.0 - 0.14 * rim;
+float3 sheenCol = lerp(float3(0.55, 0.85, 1.0), float3(1.0, 0.9, 0.55), hc2);
+col += sheenCol * 0.05 * lift * back * scaleOn;
+float twinkle = glinty * pow(saturate(sin(Time * 1.3 + hc * 40.0)), 12.0) * lift;
+Rough = lerp(lerp(0.3, 0.4, rim), 0.14, glinty * lift);
+Spec = saturate(lerp(0.55, 0.75, lift * scaleOn) + 0.12 * glinty);
 N = nrm;
-Glow = col * 0.05 + float3(0.8, 0.9, 1.0) * twinkle * 0.35;
+Glow = col * 0.05 + sheenCol * 0.03 * lift * back * scaleOn + float3(0.8, 0.9, 1.0) * twinkle * 0.3;
 return col;
 )");
 
