@@ -992,8 +992,14 @@ namespace SeaShapes
 		case ECoral::Fan:
 		{
 			// A sea fan: a flat net of branches across the current. Both faces are drawn by the material.
+			// 0.3.3: from a distance the bare net of thin twigs read as a pale see-through triangle (the build PC's
+			// "pale triangles at the foot of the far reef"). Now a fine web fills the fan behind its twigs, a deeper shade
+			// of its colour, so it reads as a solid lace fan; the twigs are a little thicker and sit just in front of and
+			// behind the web (so the two never flicker against each other), deeper at the trunk and bright at the edge.
 			struct FTwig { FVector2f From; FVector2f Dir; float Len; float W; int32 Depth; };
-			TArray<FTwig> Todo = { { FVector2f(0.f, 0.f), FVector2f(0.f, 1.f), Size * 0.3f, Size * 0.025f, 0 } };
+			TArray<FTwig> Todo = { { FVector2f(0.f, 0.f), FVector2f(0.f, 1.f), Size * 0.3f, Size * 0.032f, 0 } };
+			TArray<FVector2f> Tips;
+			const float Gap = FMath::Max(Size * 0.006f, 0.4f);
 			int32 Count = 0;
 			while (Todo.Num() && Count < 300)
 			{
@@ -1001,12 +1007,15 @@ namespace SeaShapes
 				const FVector2f To = Tw.From + Tw.Dir * Tw.Len;
 				const FVector2f Side(-Tw.Dir.Y * Tw.W, Tw.Dir.X * Tw.W);
 				const float Sway0 = Tw.From.Y / Size, Sway1 = To.Y / Size;
-				const FLinearColor C0 = FMath::Lerp(Colour, Tip, Tw.Depth / 6.f), C1 = FMath::Lerp(Colour, Tip, (Tw.Depth + 1) / 6.f);
-				const int32 a = M.Add(FVector3f(0.f, Tw.From.X - Side.X, Tw.From.Y - Side.Y), FVector2f(0.f, Sway0 * 0.3f), C0);
-				const int32 b = M.Add(FVector3f(0.f, Tw.From.X + Side.X, Tw.From.Y + Side.Y), FVector2f(0.f, Sway0 * 0.3f), C0);
-				const int32 c = M.Add(FVector3f(0.f, To.X + Side.X * 0.7f, To.Y + Side.Y * 0.7f), FVector2f(0.f, Sway1 * 0.3f), C1);
-				const int32 d = M.Add(FVector3f(0.f, To.X - Side.X * 0.7f, To.Y - Side.Y * 0.7f), FVector2f(0.f, Sway1 * 0.3f), C1);
-				M.Quad(a, b, c, d);
+				const FLinearColor C0 = Grade(0.2f + 0.8f * Tw.Depth / 7.f), C1 = Grade(0.2f + 0.8f * (Tw.Depth + 1) / 7.f);
+				for (const float X : { Gap, -Gap })
+				{
+					const int32 a = M.Add(FVector3f(X, Tw.From.X - Side.X, Tw.From.Y - Side.Y), FVector2f(0.f, Sway0 * 0.3f), C0);
+					const int32 b = M.Add(FVector3f(X, Tw.From.X + Side.X, Tw.From.Y + Side.Y), FVector2f(0.f, Sway0 * 0.3f), C0);
+					const int32 c = M.Add(FVector3f(X, To.X + Side.X * 0.7f, To.Y + Side.Y * 0.7f), FVector2f(0.f, Sway1 * 0.3f), C1);
+					const int32 d = M.Add(FVector3f(X, To.X - Side.X * 0.7f, To.Y - Side.Y * 0.7f), FVector2f(0.f, Sway1 * 0.3f), C1);
+					M.Quad(a, b, c, d);
+				}
 				++Count;
 				if (Tw.Depth < 6)
 				{
@@ -1016,6 +1025,34 @@ namespace SeaShapes
 						const FVector2f Dir(Tw.Dir.X * FMath::Cos(Turn) - Tw.Dir.Y * FMath::Sin(Turn), Tw.Dir.X * FMath::Sin(Turn) + Tw.Dir.Y * FMath::Cos(Turn));
 						Todo.Add({ To, Dir.GetSafeNormal(), Tw.Len * 0.8f, Tw.W * 0.75f, Tw.Depth + 1 });
 					}
+				}
+				else
+				{
+					Tips.Add(To);
+				}
+			}
+			// The web: a fan of triangles from the top of the trunk out to the twigs' tips, in order round it (the angle
+			// is measured from straight up, so the order only wraps round below the trunk, where no tip grows).
+			const FVector2f Hub(0.f, Size * 0.3f);
+			Tips.Sort([&Hub](const FVector2f& A, const FVector2f& B)
+			{
+				return FMath::Atan2(A.X - Hub.X, A.Y - Hub.Y) < FMath::Atan2(B.X - Hub.X, B.Y - Hub.Y);
+			});
+			if (Tips.Num() >= 2)
+			{
+				const FLinearColor WebIn = Shade(Deep, 0.9f), WebOut = Shade(Colour, 0.75f);
+				const int32 h = M.Add(FVector3f(0.f, Hub.X, Hub.Y), FVector2f(0.f, Hub.Y / Size * 0.3f), WebIn);
+				int32 Prev = -1;
+				for (const FVector2f& T : Tips)
+				{
+					// A little in from the tip, so the twigs' bright ends stand out past the web's edge.
+					const FVector2f E = Hub + (T - Hub) * 0.93f;
+					const int32 e = M.Add(FVector3f(0.f, E.X, E.Y), FVector2f(0.f, E.Y / Size * 0.3f), WebOut);
+					if (Prev >= 0)
+					{
+						M.Tri(h, Prev, e);
+					}
+					Prev = e;
 				}
 			}
 			break;
