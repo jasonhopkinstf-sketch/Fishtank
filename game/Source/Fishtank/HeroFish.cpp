@@ -461,6 +461,27 @@ namespace HeroFishShapes
 	}
 }
 
+namespace HeroFishShapes
+{
+	void LoadParts(int32 Species, UObject* Outer, UStaticMesh*& OutBody, UStaticMesh*& OutFins, UMaterialInterface*& OutBodyMat, UMaterialInterface*& OutFinMat)
+	{
+		Species = FMath::Clamp(Species, 0, NumSpecies() - 1);
+		OutBodyMat = SeaMeshAsset::LoadMaterial(TEXT("M_HeroFishBody"));
+		OutFinMat = SeaMeshAsset::LoadMaterial(TEXT("M_HeroFishFin"));
+		OutBody = SeaMeshAsset::LoadBuiltMesh(MeshName(Species, false));
+		OutFins = SeaMeshAsset::LoadBuiltMesh(MeshName(Species, true));
+		const FHeroLook Look = HeroFishShapes::Species(Species);
+		if (!OutBody)
+		{
+			OutBody = SeaMeshAsset::MakeTransient(Body(Look, BuiltLength), OutBodyMat, Outer, false);
+		}
+		if (!OutFins)
+		{
+			OutFins = SeaMeshAsset::MakeTransient(Fins(Look, BuiltLength), OutFinMat, Outer, false);
+		}
+	}
+}
+
 AHeroFish::AHeroFish()
 {
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));

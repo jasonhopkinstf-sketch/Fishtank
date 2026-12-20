@@ -118,6 +118,8 @@ void AFishtankGameMode::InitGame(const FString& MapName, const FString& Options,
 	}
 	FParse::Value(FCommandLine::Get(), TEXT("FTView="), StartView);
 	bStartBoat = FParse::Param(FCommandLine::Get(), TEXT("FTBoat"));
+	// 0.3.1: -FTMap starts with the big map open (FParse::Param wants the whole word, so -FTMapGo= doesn't count).
+	bStartMap = FParse::Param(FCommandLine::Get(), TEXT("FTMap"));
 	FString Go;
 	if (FParse::Value(FCommandLine::Get(), TEXT("FTMapGo="), Go, false))
 	{
@@ -301,6 +303,19 @@ void AFishtankGameMode::DressPlayer(AFishPawn* Pawn)
 		Mesh = SeaMeshAsset::MakeTransient(Layout.BuildSpecies(*Sp), Mat, Pawn, false);
 	}
 	Pawn->SetBody(Mesh, Mat, Sp->Body == TEXT("ray") ? Sp->RaySpan : Sp->Look.Length, Sp->Speed, Sp->WiggleRate);
+	// 0.3.1: the player looks like a detailed fish (Goldline unless the settings or -FTPlayerFish say otherwise), at
+	// the size the species above gives. The phone draws it too: it is only one fish.
+	int32 PlayerFish = GetDefault<UFishtankSettings>()->PlayerFish;
+	FParse::Value(FCommandLine::Get(), TEXT("FTPlayerFish="), PlayerFish);
+	if (PlayerFish >= 0 && Sp->Body != TEXT("ray"))
+	{
+		UStaticMesh* HeroBody = nullptr;
+		UStaticMesh* HeroFins = nullptr;
+		UMaterialInterface* HeroBodyMat = nullptr;
+		UMaterialInterface* HeroFinMat = nullptr;
+		HeroFishShapes::LoadParts(PlayerFish, Pawn, HeroBody, HeroFins, HeroBodyMat, HeroFinMat);
+		Pawn->SetHeroBody(HeroBody, HeroBodyMat, HeroFins, HeroFinMat, HeroFishShapes::BuiltLength);
+	}
 	// 0.2.2 shadow test: -FTOff=player hides your own fish, -FTOff=playershadow keeps it but stops its shadow.
 	if (IsOff(TEXT("player")))
 	{
@@ -731,7 +746,7 @@ void AFishtankGameMode::WriteSettingsNote() const
 	}
 	Note += FString::Printf(TEXT("gpu=%s\n"), *FPlatformMisc::GetPrimaryGPUBrand());
 	Note += FString::Printf(TEXT("sun.angle=%.2f\n"), SunAngle);
-	Note += FString::Printf(TEXT("start.view=%d start.boat=%d start.mapgo=%s\n"), StartView, bStartBoat ? 1 : 0,
+	Note += FString::Printf(TEXT("start.view=%d start.boat=%d start.map=%d start.mapgo=%s\n"), StartView, bStartBoat ? 1 : 0, bStartMap ? 1 : 0,
 		bStartMapGo ? *FString::Printf(TEXT("%.0f,%.0f"), StartMapGo.X / 100.0, StartMapGo.Y / 100.0) : TEXT("none"));
 	for (const TPair<FString, FString>& C : TestCvars)
 	{

@@ -3,6 +3,7 @@
 #include "Camera/CameraComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/SphereComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Engine/CollisionProfile.h"
 #include "GameFramework/FloatingPawnMovement.h"
 #include "GameFramework/PlayerController.h"
@@ -37,6 +38,16 @@ AFishPawn::AFishPawn()
 	Look->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	Look->NumCustomDataFloats = 3;
 	Look->SetCastShadow(true);
+
+	// 0.3.1: the detailed fish. Not attached to Look (an instanced mesh), but turned with it each frame (Tick).
+	HeroBody = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("HeroBody"));
+	HeroBody->SetupAttachment(Body);
+	HeroBody->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	HeroBody->SetCastShadow(true);
+	HeroFins = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("HeroFins"));
+	HeroFins->SetupAttachment(Body);
+	HeroFins->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	HeroFins->SetCastShadow(false); // see-through fins, as on the -FTHero fish
 
 	Arm = CreateDefaultSubobject<USpringArmComponent>(TEXT("Arm"));
 	Arm->SetupAttachment(Body);
@@ -133,6 +144,28 @@ void AFishPawn::SetBody(UStaticMesh* Mesh, UMaterialInterface* Material, float I
 	Look->SetCustomDataValue(I, 0, 0.f, false);
 	Look->SetCustomDataValue(I, 1, 0.f, false);
 	Look->SetCustomDataValue(I, 2, Length * 0.07f, true);
+}
+
+void AFishPawn::SetHeroBody(UStaticMesh* BodyMesh, UMaterialInterface* BodyMaterial, UStaticMesh* FinMesh, UMaterialInterface* FinMaterial, float MeshLength)
+{
+	if (!BodyMesh || MeshLength <= 0.f)
+	{
+		return; // keep the plain fish
+	}
+	// The plain fish goes; Look stays as the pivot that Tick turns.
+	Look->ClearInstances();
+	const FVector Size(Length / MeshLength);
+	HeroBody->SetStaticMesh(BodyMesh);
+	HeroBody->SetMaterial(0, BodyMaterial);
+	HeroBody->SetRelativeScale3D(Size);
+	if (FinMesh)
+	{
+		HeroFins->SetStaticMesh(FinMesh);
+		HeroFins->SetMaterial(0, FinMaterial);
+		HeroFins->SetRelativeScale3D(Size);
+	}
+	HeroBody->SetWorldRotation(Look->GetComponentRotation());
+	HeroFins->SetWorldRotation(Look->GetComponentRotation());
 }
 
 void AFishPawn::HoldAt(const FVector& Location, const FRotator& View)
@@ -276,7 +309,8 @@ void AFishPawn::StepAboard(float Dt, APlayerController* PC)
 	AGlassBoat* Boat = Aboard.Get();
 	if (PC && !bHeld)
 	{
-		if (PC->WasInputKeyJustPressed(EKeys::E))
+		// 0.3.1: B leaves (E did, but E also turns right).
+		if (PC->WasInputKeyJustPressed(EKeys::B))
 		{
 			LeaveBoat();
 			return;
@@ -396,8 +430,9 @@ void AFishPawn::Tick(float Dt)
 	bNearBoat = Boat && Boat->CanBoardFrom(GetActorLocation());
 	if (PC && !bHeld)
 	{
-		// 0.3.0: E at the surface by the boat goes aboard (E also turns right, but not once aboard).
-		if (bNearBoat && PC->WasInputKeyJustPressed(EKeys::E))
+		// 0.3.0: at the surface by the boat, a key goes aboard. 0.3.1: B, not E, which also turns right, so turning
+		// near the boat no longer boards it.
+		if (bNearBoat && PC->WasInputKeyJustPressed(EKeys::B))
 		{
 			BoardBoat();
 			return;
@@ -466,7 +501,14 @@ void AFishPawn::Tick(float Dt)
 	const FRotator Want = Vel.SizeSquared() > 100.f ? Vel.Rotation() : FRotator(0.f, BodyRot.Yaw, 0.f);
 	BodyRot = FMath::RInterpTo(BodyRot, FRotator(FMath::Clamp(Want.Pitch, -70.f, 70.f), Want.Yaw, 0.f), Dt, 5.f);
 	Bank = FMath::FInterpTo(Bank, FMath::Clamp(-Turn * 6.f, -35.f, 35.f), Dt, 4.f);
-	Look->SetWorldRotation(FRotator(BodyRot.Pitch, BodyRot.Yaw, Bank));
+	const FRotator Pose(BodyRot.Pitch, BodyRot.Yaw, Bank);
+	Look->SetWorldRotation(Pose);
+	// 0.3.1: the detailed fish, when the player is one, turns the same way (nose along +X, as the plain fish).
+	if (HeroBody->GetStaticMesh())
+	{
+		HeroBody->SetWorldRotation(Pose);
+		HeroFins->SetWorldRotation(Pose);
+	}
 	// 0.3.0: side-on looks at the fish's left flank, a little from above; the orbit circles it slowly (about 30
 	// seconds round). The arm's rotation lag smooths both as the fish turns.
 	if (CameraView == 2)

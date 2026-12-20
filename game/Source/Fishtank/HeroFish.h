@@ -6,6 +6,8 @@
 #include "HeroFish.generated.h"
 
 class UStaticMeshComponent;
+class UStaticMesh;
+class UMaterialInterface;
 
 /**
  * How a detailed fish looks: its body proportions, fin sizes and colour scheme. The shapes come from this; the
@@ -74,6 +76,14 @@ namespace HeroFishShapes
 	/** The test fish (species 0). */
 	FISHTANK_API FSeaMesh Body(float Length);
 	FISHTANK_API FSeaMesh Fins(float Length);
+
+	/** How long (cm) the editor builds the meshes (FishtankAssetsCommandlet.cpp); a fish of another length is scaled. */
+	constexpr float BuiltLength = 24.f;
+	/**
+	 * 0.3.1, so the player can swim as a detailed fish: species N's body and fin meshes and their two materials. The
+	 * meshes are the editor's built ones, or are made now (BuiltLength long, owned by Outer) if it hasn't built them.
+	 */
+	FISHTANK_API void LoadParts(int32 Species, UObject* Outer, UStaticMesh*& OutBody, UStaticMesh*& OutFins, UMaterialInterface*& OutBodyMat, UMaterialInterface*& OutFinMat);
 }
 
 /** -FTHero (-FTHero=N for species N): a detailed fish, held side-on in front of the camera for a close-up screenshot. */
