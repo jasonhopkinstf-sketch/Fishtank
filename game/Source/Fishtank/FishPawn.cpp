@@ -181,6 +181,11 @@ void AFishPawn::HoldAt(const FVector& Location, const FRotator& View)
 	Movement->StopMovementImmediately();
 	// Face the way the camera looks, as a fish swimming that way would.
 	BodyRot = FRotator(0.f, View.Yaw, 0.f);
+	// 0.3.2: drag steering heads that way too.
+	SteerYaw = static_cast<float>(View.Yaw);
+	SteerPitch = 0.f;
+	bSteerReady = true;
+	Glide = 0.f;
 }
 
 const TCHAR* AFishPawn::ViewName(int32 Index)
@@ -297,6 +302,10 @@ void AFishPawn::LeaveBoat()
 	SetActorHiddenInGame(bWasHidden);
 	// Back in the water facing the way you were looking, a little downwards.
 	BodyRot = FRotator(0.f, Yaw, 0.f);
+	SteerYaw = Yaw; // 0.3.2: drag steering heads off that way
+	SteerPitch = 0.f;
+	bSteerReady = true;
+	Glide = 0.f;
 	if (APlayerController* PC = Cast<APlayerController>(GetController()))
 	{
 		PC->SetControlRotation(FRotator(-25.f, Yaw, 0.f));
@@ -327,8 +336,15 @@ void AFishPawn::StepAboard(float Dt, APlayerController* PC)
 		auto Stick = [PC](const FKey& K) { const float V = PC->GetInputAnalogKeyState(K); return FMath::Abs(V) < 0.12f ? 0.f : V; };
 		const float KeyYaw = (PC->IsInputKeyDown(EKeys::Right) ? 1.f : 0.f) - (PC->IsInputKeyDown(EKeys::Left) ? 1.f : 0.f);
 		const float KeyPitch = (PC->IsInputKeyDown(EKeys::Up) ? 1.f : 0.f) - (PC->IsInputKeyDown(EKeys::Down) ? 1.f : 0.f);
-		BoatYaw = FMath::Fmod(BoatYaw + Dx * 1.2f + (KeyYaw + Stick(EKeys::Gamepad_RightX)) * 80.f * Dt, 360.f);
-		BoatPitch = FMath::Clamp(BoatPitch + Dy * 1.2f + (KeyPitch + Stick(EKeys::Gamepad_RightY)) * 50.f * Dt, -89.f, 15.f);
+		// 0.3.2: on a phone, a drag anywhere (off the Leave boat tap) looks round: sideways turns, up and down tilts.
+		float Gx = 0.f, Gy = 0.f;
+		if (UsesDragSteer() && DragNow(Gx, Gy))
+		{
+			Gx = DragAxis(Gx);
+			Gy = -DragAxis(Gy);
+		}
+		BoatYaw = FMath::Fmod(BoatYaw + Dx * 1.2f + (KeyYaw + Stick(EKeys::Gamepad_RightX) + Gx) * 80.f * Dt, 360.f);
+		BoatPitch = FMath::Clamp(BoatPitch + Dy * 1.2f + (KeyPitch + Stick(EKeys::Gamepad_RightY) + Gy) * 50.f * Dt, -89.f, 15.f);
 	}
 	Boat->SetLook(BoatYaw, BoatPitch);
 	// The fish waits under the boat as it moves, so leaving puts you in the water right there.
@@ -400,11 +416,144 @@ void AFishPawn::StepTravel(float Dt, APlayerController* PC)
 	}
 }
 
+bool AFishPawn::UsesDragSteer() const
+{
+	return bFakeDrag || (FishtankPhone::IsPhone() && !FishtankPhone::UseSticks());
+}
+
+void AFishPawn::SetTouchDrag(bool bDown, const FVector2D& Drag)
+{
+	bTouchDown = bDown;
+	TouchDragX = bDown ? static_cast<float>(Drag.X) : 0.f;
+	TouchDragY = bDown ? static_cast<float>(Drag.Y) : 0.f;
+}
+
+void AFishPawn::SetFakeDrag(const FVector2D& Drag)
+{
+	bFakeDrag = true;
+	FakeDragX = static_cast<float>(Drag.X);
+	FakeDragY = static_cast<float>(Drag.Y);
+}
+
+bool AFishPawn::DragNow(float& X, float& Y) const
+{
+	if (bFakeDrag)
+	{
+		X = FakeDragX;
+		Y = FakeDragY;
+		return true;
+	}
+	X = bTouchDown ? TouchDragX : 0.f;
+	Y = bTouchDown ? TouchDragY : 0.f;
+	return bTouchDown;
+}
+
+float AFishPawn::DragAxis(float V)
+{
+	const float A = FMath::Abs(V);
+	if (A <= SteerDead)
+	{
+		return 0.f;
+	}
+	return (V < 0.f ? -1.f : 1.f) * FMath::Clamp((A - SteerDead) / (SteerFull - SteerDead), 0.f, 1.f);
+}
+
+void AFishPawn::StepDragSteer(float Dt, APlayerController* PC, float& Turn)
+{
+	if (!bSteerReady)
+	{
+		bSteerReady = true;
+		SteerYaw = static_cast<float>(PC->GetControlRotation().Yaw);
+		SteerPitch = 0.f;
+	}
+	// What the finger asks for. How far it is from where it went down sets the speed (nothing inside the dead zone,
+	// flat out at SteerFull, about an eighth of the screen's height); its sideways part turns, its up or down part
+	// climbs or dives.
+	float Dx = 0.f, Dy = 0.f;
+	float Speed = 0.f, TurnAxis = 0.f, ClimbAxis = 0.f;
+	if (DragNow(Dx, Dy))
+	{
+		const float Len = FMath::Sqrt(Dx * Dx + Dy * Dy);
+		Speed = FMath::Clamp((Len - SteerDead) / (SteerFull - SteerDead), 0.f, 1.f);
+		TurnAxis = DragAxis(Dx);
+		ClimbAxis = -DragAxis(Dy); // up the screen climbs
+	}
+	const bool bFinger = Speed > 0.f || TurnAxis != 0.f || ClimbAxis != 0.f;
+	// Keys and a game controller's left stick work the same way, so -FTPhone can be tried on a PC: W swims, the
+	// arrows, Q and E or A and D turn, Space climbs, C or Ctrl dives, Shift is faster.
+	auto Stick = [PC](const FKey& K) { const float V = PC->GetInputAnalogKeyState(K); return FMath::Abs(V) < 0.12f ? 0.f : V; };
+	const float KeyTurn = FMath::Clamp(((PC->IsInputKeyDown(EKeys::Right) || PC->IsInputKeyDown(EKeys::E) || PC->IsInputKeyDown(EKeys::D)) ? 1.f : 0.f)
+		- ((PC->IsInputKeyDown(EKeys::Left) || PC->IsInputKeyDown(EKeys::Q) || PC->IsInputKeyDown(EKeys::A)) ? 1.f : 0.f)
+		+ Stick(EKeys::Gamepad_LeftX), -1.f, 1.f);
+	const float KeyFwd = FMath::Clamp((PC->IsInputKeyDown(EKeys::W) ? 1.f : 0.f) + Stick(EKeys::Gamepad_LeftY), 0.f, 1.f);
+	const float KeyClimb = (PC->IsInputKeyDown(EKeys::SpaceBar) ? 1.f : 0.f) - ((PC->IsInputKeyDown(EKeys::C) || PC->IsInputKeyDown(EKeys::LeftControl)) ? 1.f : 0.f);
+	if (FMath::Abs(KeyTurn) > FMath::Abs(TurnAxis))
+	{
+		TurnAxis = KeyTurn;
+	}
+	if (KeyClimb != 0.f)
+	{
+		ClimbAxis = KeyClimb;
+	}
+	Speed = FMath::Max(Speed, KeyFwd);
+	if (Speed > 0.f || TurnAxis != 0.f || ClimbAxis != 0.f)
+	{
+		bHasSteered = bHasSteered || bFinger;
+		bTravelling = false; // 0.3.0: any drag (or key) stops a trip picked on the map
+	}
+	if (bTravelling)
+	{
+		Glide = 0.f;
+		return; // StepTravel steers; Tick takes the heading from it after
+	}
+	// Turning: gentle for a short drag, up to 100 degrees a second at the full drag.
+	const float YawRate = 100.f * TurnAxis * (0.35f + 0.65f * FMath::Abs(TurnAxis));
+	SteerYaw = FMath::Fmod(SteerYaw + YawRate * Dt, 360.f);
+	Turn = YawRate / 25.f; // the fish leans into it as for a keyboard turn
+	// Climbing and diving: the nose eases toward up to 40 degrees up or down, and back to level when the drag is
+	// sideways or the finger lifts, so the fish can't end up pointing straight up or down.
+	SteerPitch = FMath::FInterpTo(SteerPitch, ClimbAxis * 40.f, Dt, 2.5f);
+	// Swim the way it heads. When the finger lifts, the swim fades out over about a second (quickly at first, as
+	// water slows a fish), so it glides to a stop. Deceleration is raised so the speed can follow the fade.
+	const bool bBoost = PC->IsInputKeyDown(EKeys::LeftShift) || PC->IsInputKeyDown(EKeys::RightShift);
+	Movement->MaxSpeed = BaseSpeed * (bBoost ? 2.2f : 1.f);
+	Movement->Deceleration = FMath::Max(350.f, Movement->MaxSpeed * 2.5f);
+	float Go = Speed;
+	if (Speed > 0.f)
+	{
+		Glide = 1.f;
+		GlideFrom = Speed;
+	}
+	else
+	{
+		Glide = FMath::Max(0.f, Glide - Dt); // 1 to 0 in a second
+		Go = GlideFrom * Glide * Glide;
+	}
+	const FRotator Heading(SteerPitch, SteerYaw, 0.f);
+	if (Go > 0.f)
+	{
+		AddMovementInput(Heading.Vector(), Go);
+	}
+	// The camera follows behind by itself: it eases round to the way the fish heads, looking a little down on it
+	// (and half as far up or down as the fish is climbing or diving). Side-on and the orbit (View) turn themselves.
+	FRotator View = FMath::RInterpTo(PC->GetControlRotation(), FRotator(SteerPitch * 0.5f - 12.f, SteerYaw, 0.f), Dt, 3.f);
+	View.Roll = 0.f;
+	PC->SetControlRotation(View);
+}
+
 void AFishPawn::Tick(float Dt)
 {
 	Super::Tick(Dt);
 	APlayerController* PC = Cast<APlayerController>(GetController());
 	const UFishtankSettings* S = GetDefault<UFishtankSettings>();
+
+	// 0.3.2: Unreal puts its two thumb sticks on a touch screen as the game starts (DefaultInput.ini). On a phone
+	// that steers by dragging they're taken away again. Every frame, as it costs next to nothing, in case Unreal
+	// makes them after the first.
+	if (PC && FishtankPhone::IsPhone() && !FishtankPhone::UseSticks())
+	{
+		PC->ActivateTouchInterface(nullptr);
+	}
 
 	float Turn = 0.f;
 	if (PC && !bHeld)
@@ -442,6 +591,13 @@ void AFishPawn::Tick(float Dt)
 		{
 			NextView();
 		}
+	}
+	if (PC && !bHeld && UsesDragSteer())
+	{
+		StepDragSteer(Dt, PC, Turn);
+	}
+	else if (PC && !bHeld)
+	{
 		float Dx = 0.f, Dy = 0.f;
 		// 0.3.0: while the pointer is showing (the big map is open, to click a spot) the mouse moves the pointer, not you.
 		if (!PC->bShowMouseCursor)
@@ -470,7 +626,9 @@ void AFishPawn::Tick(float Dt)
 
 		const bool bBoost = PC->IsInputKeyDown(EKeys::LeftShift) || PC->IsInputKeyDown(EKeys::RightShift);
 		Movement->MaxSpeed = BaseSpeed * (bBoost ? 2.2f : 1.f);
-		const FRotationMatrix R(View);
+		// 0.3.2: swimming forward goes at most 50 degrees up or down, however far you look, so the fish never ends up
+		// nose straight up or down (Space and C still go straight up and down).
+		const FRotationMatrix R(FRotator(FMath::Clamp(View.Pitch, -50.f, 50.f), View.Yaw, 0.f));
 		const float Fwd = FMath::Clamp((PC->IsInputKeyDown(EKeys::W) ? 1.f : 0.f) - (PC->IsInputKeyDown(EKeys::S) ? 1.f : 0.f) + Stick(EKeys::Gamepad_LeftY), -1.f, 1.f);
 		const float Side = FMath::Clamp((PC->IsInputKeyDown(EKeys::D) ? 1.f : 0.f) - (PC->IsInputKeyDown(EKeys::A) ? 1.f : 0.f) + Stick(EKeys::Gamepad_LeftX), -1.f, 1.f);
 		const float Up = (PC->IsInputKeyDown(EKeys::SpaceBar) ? 1.f : 0.f) - (PC->IsInputKeyDown(EKeys::C) || PC->IsInputKeyDown(EKeys::LeftControl) ? 1.f : 0.f);
@@ -486,6 +644,13 @@ void AFishPawn::Tick(float Dt)
 	if (bTravelling && !bHeld)
 	{
 		StepTravel(Dt, PC);
+		// 0.3.2: drag steering carries on from the way the trip was heading, when it ends or a drag stops it.
+		if (PC)
+		{
+			SteerYaw = static_cast<float>(PC->GetControlRotation().Yaw);
+			SteerPitch = 0.f;
+			bSteerReady = true;
+		}
 	}
 
 	// Stay in the sea: under the surface and inside the bay.
@@ -499,7 +664,9 @@ void AFishPawn::Tick(float Dt)
 	// The body follows where it is swimming, nose first, and leans into turns.
 	const FVector Vel = GetVelocity();
 	const FRotator Want = Vel.SizeSquared() > 100.f ? Vel.Rotation() : FRotator(0.f, BodyRot.Yaw, 0.f);
-	BodyRot = FMath::RInterpTo(BodyRot, FRotator(FMath::Clamp(Want.Pitch, -70.f, 70.f), Want.Yaw, 0.f), Dt, 5.f);
+	// 0.3.2: the body's nose goes at most 50 degrees up or down (was 70), and it never rolls past its lean into a
+	// turn, which eases back to level, so it can't end up on its back or stood on its nose or tail.
+	BodyRot = FMath::RInterpTo(BodyRot, FRotator(FMath::Clamp(Want.Pitch, -50.f, 50.f), Want.Yaw, 0.f), Dt, 5.f);
 	Bank = FMath::FInterpTo(Bank, FMath::Clamp(-Turn * 6.f, -35.f, 35.f), Dt, 4.f);
 	const FRotator Pose(BodyRot.Pitch, BodyRot.Yaw, Bank);
 	Look->SetWorldRotation(Pose);

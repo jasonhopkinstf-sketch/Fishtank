@@ -18,8 +18,12 @@ class AGlassBoat;
 
 /**
  * The player: a fish. Mouse or touchpad turns, and so do the arrow keys or Q and E (0.2.0). W and S swim forward
- * and back, A and D sideways, Space up, C or Ctrl down, Shift for a burst of speed. Escape leaves. On a phone
- * (0.2.7) Unreal's on-screen thumb sticks drive it: left stick swims, right stick turns and looks up and down.
+ * and back, A and D sideways, Space up, C or Ctrl down, Shift for a burst of speed. Escape leaves.
+ * 0.3.2, on a phone: put a finger down anywhere and drag. The drag from where it went down steers: left or right
+ * turns (harder the further you drag), up or down climbs or dives gently, and how far sets the speed. Let go and the
+ * fish glides to a stop. The camera follows behind by itself. The HUD reads the finger and passes the drag here
+ * (SetTouchDrag), since it knows which touches were taps on its boxes. Unreal's thumb sticks (0.2.7) come back with
+ * the setting bTouchSticks or -FTSticks.
  */
 UCLASS()
 class FISHTANK_API AFishPawn : public APawn
@@ -75,6 +79,23 @@ public:
 	void BoardBoat();
 	void LeaveBoat();
 
+	/**
+	 * 0.3.2 drag steering. The HUD calls this every frame on a phone: bDown while a finger that started off its tap
+	 * boxes is on the glass, Drag from where it went down to where it is now, in screen heights (x right, y down).
+	 */
+	void SetTouchDrag(bool bDown, const FVector2D& Drag);
+	/** -FTDrag=dx,dy (screen heights): a drag held all the time, for screenshots and tests on a PC. */
+	void SetFakeDrag(const FVector2D& Drag);
+	bool HasFakeDrag() const { return bFakeDrag; }
+	FVector2D GetFakeDrag() const { return FVector2D(FakeDragX, FakeDragY); }
+	/** Whether drag steering is in use: a phone without the thumb sticks, or -FTDrag. */
+	bool UsesDragSteer() const;
+	/** Whether a drag has moved the fish yet (the HUD's first hint goes away then). */
+	bool HasSteered() const { return bHasSteered; }
+	/** A drag shorter than this (screen heights) does nothing; at SteerFull the fish swims (or turns) flat out. */
+	static constexpr float SteerDead = 0.015f;
+	static constexpr float SteerFull = 0.12f;
+
 	virtual void Tick(float DeltaSeconds) override;
 	virtual UPawnMovementComponent* GetMovementComponent() const override;
 
@@ -92,6 +113,12 @@ private:
 	void StepAboard(float Dt, APlayerController* PC);
 	/** Where the fish waits under the boat, and comes back into the water. */
 	FVector SpotUnderBoat() const;
+	/** 0.3.2: one frame of drag steering (UsesDragSteer). Turn is set for the fish's lean into the turn. */
+	void StepDragSteer(float Dt, APlayerController* PC, float& Turn);
+	/** 0.3.2: the drag now (screen heights), and whether a finger (or -FTDrag) is down. */
+	bool DragNow(float& X, float& Y) const;
+	/** 0.3.2: a drag's part along one way, from -1 to 1, past the dead zone and full at SteerFull. */
+	static float DragAxis(float V);
 
 	UPROPERTY(VisibleAnywhere)
 	TObjectPtr<USphereComponent> Body;
@@ -141,4 +168,16 @@ private:
 	FVector2D TravelGoal = FVector2D::ZeroVector;
 	float TravelZ = -300.f;   // the depth it set off at, kept where the floor allows
 	float StuckTime = 0.f;    // seconds spent hardly moving (pressed against rock)
+
+	// 0.3.2 drag steering.
+	bool bTouchDown = false;
+	float TouchDragX = 0.f, TouchDragY = 0.f; // screen heights, from where the finger went down
+	bool bFakeDrag = false;                   // -FTDrag
+	float FakeDragX = 0.f, FakeDragY = 0.f;
+	bool bHasSteered = false;
+	bool bSteerReady = false;                 // SteerYaw has been taken from the view once
+	float SteerYaw = 0.f;                     // the way the fish is heading (degrees)
+	float SteerPitch = 0.f;                   // climbing (+) or diving (-), degrees, eased toward the drag's
+	float Glide = 0.f;                        // what's left of the glide after the finger lifts, 1 to 0
+	float GlideFrom = 0.f;                    // the speed (0 to 1) it was swimming at when the finger lifted
 };

@@ -6,8 +6,10 @@
 # 0.3.0: -View 0..3 starts in that camera view (behind, close behind, side-on, slow orbit), -Boat starts aboard the
 # glass-bottom boat, and -MapGo "x,y" (metres) starts a trip there from -At, as if picked on the big map.
 # 0.3.1: -Map starts with the big map open (it turns on -Hud, since the map is part of the HUD).
+# 0.3.2: -Drag "dx,dy" swims from -At as if a finger were held dragged that far on a phone (screen heights, x right,
+# y down; "0,-0.08" swims ahead and climbs). Add -Phone to run with the phone's choices (-FTPhone) as well.
 param([string]$Out = 'shots\cove.png', [string]$At = '0,-60,-3', [double]$Yaw = 90, [double]$Pitch = -5, [string]$Engine = '', [string]$Off = '', [switch]$Hud,
-	[int]$View = -1, [switch]$Boat, [string]$MapGo = '', [switch]$Map)
+	[int]$View = -1, [switch]$Boat, [string]$MapGo = '', [switch]$Map, [string]$Drag = '', [switch]$Phone)
 if ($Map) { $Hud = $true }
 $game = Split-Path -Parent $PSScriptRoot
 Set-Location $game
@@ -15,5 +17,5 @@ Set-Location $game
 if (-not $Engine) { $Engine = Find-FishtankEngine }
 $outPath = [System.IO.Path]::GetFullPath((Join-Path $game $Out))
 New-Item -ItemType Directory -Force -Path (Split-Path $outPath) | Out-Null
-& "$Engine\Engine\Binaries\Win64\UnrealEditor.exe" "$game\Fishtank.uproject" -game -windowed -ResX=1600 -ResY=900 -ForceRes "-FTShot=$outPath" "-FTCam=$At,$Yaw,$Pitch" $(if ($Off) { "-FTOff=$Off" }) $(if ($Hud) { '-FTHud' }) $(if ($View -ge 0) { "-FTView=$View" }) $(if ($Boat) { '-FTBoat' }) $(if ($MapGo) { "-FTMapGo=$MapGo" }) $(if ($Map) { '-FTMap' }) | Out-Null
+& "$Engine\Engine\Binaries\Win64\UnrealEditor.exe" "$game\Fishtank.uproject" -game -windowed -ResX=1600 -ResY=900 -ForceRes "-FTShot=$outPath" "-FTCam=$At,$Yaw,$Pitch" $(if ($Off) { "-FTOff=$Off" }) $(if ($Hud) { '-FTHud' }) $(if ($View -ge 0) { "-FTView=$View" }) $(if ($Boat) { '-FTBoat' }) $(if ($MapGo) { "-FTMapGo=$MapGo" }) $(if ($Map) { '-FTMap' }) $(if ($Drag) { "-FTDrag=$Drag" }) $(if ($Phone) { '-FTPhone' }) | Out-Null
 if (Test-Path $outPath) { "saved $outPath" } else { 'No screenshot was saved; see game\Saved\Logs\Fishtank.log'; exit 1 }

@@ -131,6 +131,19 @@ void AFishtankGameMode::InitGame(const FString& MapName, const FString& Options,
 			bStartMapGo = true;
 		}
 	}
+	// 0.3.2: -FTDrag=dx,dy holds a phone drag all the time (screen heights, x right, y down), for screenshots and tests
+	// of drag steering on a PC: -FTDrag=0,-0.08 swims ahead and climbs, -FTDrag=0.1,0 circles right.
+	FString DragText;
+	if (FParse::Value(FCommandLine::Get(), TEXT("FTDrag="), DragText, false))
+	{
+		TArray<FString> Parts;
+		DragText.ParseIntoArray(Parts, TEXT(","));
+		if (Parts.Num() >= 2)
+		{
+			StartDrag = FVector2D(FCString::Atof(*Parts[0]), FCString::Atof(*Parts[1]));
+			bStartDrag = true;
+		}
+	}
 	FString Cam;
 	if (FParse::Value(FCommandLine::Get(), TEXT("FTCam="), Cam, false))
 	{
@@ -602,7 +615,7 @@ void AFishtankGameMode::Tick(float Dt)
 	APlayerController* PC = GetWorld()->GetFirstPlayerController();
 	// 0.3.0: a test trip (-FTMapGo) only starts from the -FTCam spot, and aboard the boat the camera is the boat's,
 	// so neither is held there.
-	if (bShotCam && !bStartMapGo && PC && PC->GetPawn())
+	if (bShotCam && !bStartMapGo && !bStartDrag && PC && PC->GetPawn())
 	{
 		AFishPawn* Fish = Cast<AFishPawn>(PC->GetPawn());
 		if (Fish && !Fish->IsAboard())
@@ -662,6 +675,16 @@ void AFishtankGameMode::ApplyStartSwitches()
 			Fish->LetGo();
 		}
 		Fish->TravelTo(StartMapGo);
+	}
+	// 0.3.2: -FTDrag swims from the -FTCam spot, as -FTMapGo does.
+	if (bStartDrag)
+	{
+		if (bShotCam && !bStartMapGo)
+		{
+			Fish->HoldAt(ShotSpot, ShotView);
+			Fish->LetGo();
+		}
+		Fish->SetFakeDrag(StartDrag);
 	}
 	if (bStartBoat)
 	{

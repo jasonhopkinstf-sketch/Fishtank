@@ -47,7 +47,7 @@ private:
 	void HideSeaPartsForTest(AActor* Sea) const;
 	/** Light from the water around dims with depth: set from how deep the camera is. */
 	void SetDepthLight();
-	/** 0.3.0: once the player's fish is in, the -FTView, -FTBoat and -FTMapGo test switches. */
+	/** 0.3.0: once the player's fish is in, the -FTView, -FTBoat and -FTMapGo test switches (0.3.2: and -FTDrag). */
 	void ApplyStartSwitches();
 	/** With a screenshot, writes the render settings beside it, so a packaged run can be compared with the editor's. */
 	void WriteSettingsNote() const;
@@ -87,6 +87,9 @@ private:
 	bool bStartMap = false; // 0.3.1: -FTMap
 	bool bStartMapGo = false;
 	FVector2D StartMapGo = FVector2D::ZeroVector; // cm
+	// 0.3.2: -FTDrag=dx,dy, a phone drag held all the time (screen heights), from the -FTCam spot if there is one.
+	bool bStartDrag = false;
+	FVector2D StartDrag = FVector2D::ZeroVector;
 	bool bStartDone = false;
 	// 0.1.9: parts of the water's look switched off for a test shot, to find which part looks different once packaged:
 	// -FTOff=fog,volfog,sky,fill,caustics,dome,surface,lumen,post,fixedexposure (any of them, comma-separated).
