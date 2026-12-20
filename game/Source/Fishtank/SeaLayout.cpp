@@ -1311,6 +1311,7 @@ TArray<FSeaPiece> FSeaLayout::BuildPieces(bool bWithGeometry) const
 		// (measured from the middle of their cell, which is up to about 18 m from its edge).
 		Piece.CullDistance = bBig ? 11000.f : (bSoft ? 6000.f : 7500.f);
 		Piece.bPhoneExtra = bMore;
+		Piece.PhoneNearCull = bMore && !bBig ? PhoneNearCoral : 0.f;
 		// A cell can come out empty once coral that would hang over a drop is left out.
 		Piece.bOptional = true;
 		return CoralPieces.Add(Name, Pieces.Num() - 1);

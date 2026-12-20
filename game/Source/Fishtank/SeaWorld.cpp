@@ -32,6 +32,11 @@ namespace
 	constexpr int32 ScanCull = 7000;
 	/** 0.3.1: a phone stops drawing coral at this share of a PC's distance. */
 	constexpr float PhoneCullScale = 0.7f;
+	/**
+	 * 0.3.4: and small coral (no shadow) at this share (was PhoneCullScale): the phone now draws all the small coral
+	 * near you (FSeaLayout::PhoneNearCoral), and makes up for it by dropping the far small pieces sooner.
+	 */
+	constexpr float PhoneSmallCullScale = 0.6f;
 	/** At most this many different scanned meshes, so a big pack doesn't load everything it has. */
 	constexpr int32 MaxScanMeshes = 32;
 
@@ -131,7 +136,8 @@ void ASeaWorld::Build(const FSeaLayout& Layout)
 	// mean the editor's build is out of date.
 	const bool bPhone = FishtankPhone::IsPhone();
 	auto IsExtra = [](const FSeaPiece& Piece) { return Piece.bOptional; };
-	auto IsPhoneExtra = [](const FSeaPiece& Piece) { return Piece.bPhoneExtra; };
+	// 0.3.4: phone extras of small coral stay, drawn only near (PhoneNearCull); the rest are left out on a phone.
+	auto IsPhoneExtra = [](const FSeaPiece& Piece) { return Piece.bPhoneExtra && Piece.PhoneNearCull <= 0.f; };
 	TArray<FSeaPiece> Names = Layout.BuildPieces(false);
 	if (bPhone)
 	{
@@ -153,9 +159,13 @@ void ASeaWorld::Build(const FSeaLayout& Layout)
 	auto Dress = [bPhone, bSwayShadows](UPrimitiveComponent* C, const FSeaPiece& Piece)
 	{
 		C->SetCastShadow(Piece.bShadow && (bSwayShadows || Piece.Surface != ESeaSurface::Kelp));
-		if (Piece.CullDistance > 0.f)
+		if (bPhone && Piece.bPhoneExtra && Piece.PhoneNearCull > 0.f)
 		{
-			C->SetCullDistance(Piece.CullDistance * (bPhone ? PhoneCullScale : 1.f));
+			C->SetCullDistance(Piece.PhoneNearCull);
+		}
+		else if (Piece.CullDistance > 0.f)
+		{
+			C->SetCullDistance(Piece.CullDistance * (bPhone ? (Piece.bShadow ? PhoneCullScale : PhoneSmallCullScale) : 1.f));
 		}
 	};
 	auto AddStatic = [this, &Dress](const FSeaPiece& Piece, UStaticMesh* Mesh)
