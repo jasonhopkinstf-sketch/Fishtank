@@ -331,13 +331,86 @@ c += float3(1.0, 0.95, 0.85) * pow(saturate(dot(d, toSun)), 40.0) * 4.0;
 return c;
 )");
 
-	// The detail test fish (HeroFish.h). Painted from the body's side-view UVs: a deep blue to teal body covered in a
-	// maze of orange lines edged in dark blue (warped noise contours), a warm face, a pale belly, rows of scales in the
-	// normal and the sheen, and a glossy eye with a bright ring. Outputs: base colour, and Rough, N (tangent space),
-	// Spec and Glow.
+	// The detailed fish's body (HeroFish.h), all five colour schemes. Vertex colour R says which part (skin, lips, eye)
+	// and B the scheme. Skin is painted from the side-view UVs: the scheme's base colour and pattern (maze lines,
+	// stripes, bands, two-tone or spots), a face colour that ends along the gill cover's curve, a paler belly, the
+	// gill cover's edge, and scales that vary in size, sit a little off the grid, and some of which glint. The eye
+	// dome and lips have UVs of their own. Outputs: base colour, and Rough, N (tangent space), Spec and Glow.
 	const TCHAR* HeroBodyCode = TEXT(R"(
-float2 uv = UV;
-float u = uv.x, v = uv.y;
+float u = UV.x, v = UV.y;
+// Which part (vertex colour R): skin 0, lips 0.4, eye 1. Which colour scheme (B): 0, 0.1, 0.4, 0.75, 1 for schemes
+// 0 to 4. The bands are wide enough to read the same whether or not the colour was gamma-encoded (HeroFish.cpp).
+float part = Col.r;
+float sb = Col.b;
+int scheme = (sb < 0.05) ? 0 : ((sb < 0.38) ? 1 : ((sb < 0.7) ? 2 : ((sb < 0.95) ? 3 : 4)));
+// The scheme's palette and pattern. pat: 0 maze lines, 1 stripes along, 2 slanted cross bands, 3 two-tone with spots,
+// 4 spots. Scheme 0 is the test fish: a deep blue body (not teal), orange lines edged in navy, a yellow face.
+int pat = 0;
+float3 base1 = float3(0.006, 0.03, 0.55), base2 = float3(0.02, 0.12, 0.85);
+float3 mark = float3(1.0, 0.46, 0.03), markEdge = float3(0.004, 0.012, 0.12);
+float3 face = float3(1.0, 0.78, 0.08), faceLine = float3(0.02, 0.18, 0.8);
+float3 bellyCol = float3(0.45, 0.6, 1.0), dotCol = float3(0.2, 0.6, 1.0);
+float3 iris1 = float3(0.85, 0.3, 0.04), iris2 = float3(1.0, 0.85, 0.25);
+float3 lipCol = float3(1.0, 0.5, 0.08);
+float faceAmt = 0.92, bellyAmt = 0.22;
+if (scheme == 1) {
+  pat = 1; base1 = float3(0.01, 0.08, 0.75); base2 = float3(0.05, 0.25, 1.0);
+  mark = float3(1.0, 0.74, 0.03); markEdge = float3(0.005, 0.02, 0.22);
+  face = float3(1.0, 0.68, 0.05); faceLine = float3(0.02, 0.14, 0.85);
+  bellyCol = float3(0.95, 0.88, 0.55); bellyAmt = 0.35; faceAmt = 0.7;
+  iris1 = float3(0.1, 0.35, 0.9); iris2 = float3(1.0, 0.8, 0.2); lipCol = float3(1.0, 0.62, 0.08);
+} else if (scheme == 2) {
+  pat = 2; base1 = float3(1.0, 0.3, 0.01); base2 = float3(1.0, 0.46, 0.04);
+  mark = float3(0.96, 0.96, 0.93); markEdge = float3(0.008, 0.008, 0.01);
+  face = base1; faceLine = mark; faceAmt = 0.0;
+  bellyCol = float3(1.0, 0.72, 0.4); bellyAmt = 0.3;
+  iris1 = float3(1.0, 0.45, 0.05); iris2 = float3(1.0, 0.8, 0.3); lipCol = float3(1.0, 0.5, 0.15);
+} else if (scheme == 3) {
+  pat = 3; base1 = float3(0.38, 0.03, 0.78); base2 = float3(1.0, 0.8, 0.02);
+  mark = float3(0.42, 0.04, 0.82); markEdge = float3(0.12, 0.0, 0.25);
+  face = float3(0.55, 0.12, 0.95); faceLine = float3(1.0, 0.85, 0.2); faceAmt = 0.55;
+  bellyCol = float3(0.9, 0.8, 1.0); bellyAmt = 0.12;
+  iris1 = float3(1.0, 0.75, 0.05); iris2 = float3(1.0, 0.95, 0.5); lipCol = float3(0.7, 0.3, 1.0);
+} else if (scheme == 4) {
+  pat = 4; base1 = float3(0.3, 0.8, 0.02); base2 = float3(0.58, 1.0, 0.12);
+  mark = float3(1.0, 0.2, 0.56); markEdge = float3(0.32, 0.0, 0.16);
+  face = float3(0.95, 0.95, 0.2); faceLine = float3(1.0, 0.25, 0.6); faceAmt = 0.6;
+  bellyCol = float3(0.85, 1.0, 0.6); bellyAmt = 0.3;
+  iris1 = float3(1.0, 0.3, 0.55); iris2 = float3(1.0, 0.85, 0.4); lipCol = float3(1.0, 0.38, 0.62);
+}
+
+// The eye (a dome on the head with its own disc UVs): a glossy lens over a streaked iris with a dark outer ring, a
+// bright ring round the pupil, and two catch lights up toward the nose.
+if (part > 0.9) {
+  float2 e = (UV - 0.5) * 2.0;
+  float er = length(e);
+  float ang = atan2(e.y, e.x);
+  float streak = 0.5 + 0.5 * sin(ang * 23.0 + er * 9.0);
+  float3 ic = lerp(iris1, iris2, saturate((er - 0.34) / 0.34)) * lerp(0.7, 1.12, streak);
+  ic = lerp(ic, iris2 * 1.15, (1 - smoothstep(0.0, 0.05, abs(er - 0.4))) * 0.55);
+  ic = lerp(ic, float3(0.04, 0.025, 0.02), smoothstep(0.62, 0.72, er));
+  ic = lerp(ic, float3(0.015, 0.02, 0.05), smoothstep(0.84, 0.95, er));
+  ic = lerp(ic, float3(0.003, 0.006, 0.02), 1 - smoothstep(0.33, 0.36, er));
+  float g1 = 1 - smoothstep(0.08, 0.13, length(e - float2(0.26, 0.3)));
+  float g2 = (1 - smoothstep(0.03, 0.06, length(e - float2(-0.22, -0.2)))) * 0.5;
+  Rough = 0.03;
+  Spec = 1.0;
+  N = float3(0, 0, 1);
+  Glow = float3(1, 1, 1) * (g1 + g2) * 1.6;
+  return ic;
+}
+// The lips (a ring at the nose): the scheme's lip colour, dark where the two lips press together.
+if (part > 0.2) {
+  float lc = cos(UV.y * 6.2832);
+  float inner = 1 - smoothstep(-0.75, -0.1, lc);
+  float3 lcol = lerp(lipCol * lerp(0.85, 1.05, saturate(lc)), lipCol * 0.12, inner);
+  Rough = 0.3;
+  Spec = 0.6;
+  N = float3(0, 0, 1);
+  Glow = lcol * 0.04;
+  return lcol;
+}
+
 // Two soft noises (3 octaves each, written out: no functions in a Custom node). They only bend the pattern a little,
 // so the lines stay ordered like a real fish's, not marbled.
 float2 q = float2(u * 4.0, v * 2.0);
@@ -360,101 +433,186 @@ for (int o2 = 0; o2 < 3; o2++) {
   float d = frac(sin(dot(i + float2(1, 1), float2(269.5, 183.3))) * 43758.5453);
   n2 += amp * lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y); p = p * 2.01 + 9.7; amp *= 0.5;
 }
-// Ordered wavy lines that sweep down and back across the flank, bent gently by the noise, thinner toward the tail.
-float k = v * 7.5 - u * 3.2 + 0.55 * sin(u * 10.0 + v * 4.0 + n2 * 2.5) + 0.9 * n1;
+
+// Lines and bands: k counts lines across the body; each line is where frac(k) is near the middle.
+float k = 0, w = 0.1, lines = 1;
+if (pat == 0) { k = v * 7.5 - u * 3.2 + 0.55 * sin(u * 10.0 + v * 4.0 + n2 * 2.5) + 0.9 * n1; w = lerp(0.11, 0.07, u); }
+else if (pat == 1) { k = v * 8.0 + 0.16 * sin(u * 8.0 + n2 * 2.0) + 0.3 * n1; w = lerp(0.14, 0.1, u); }
+else if (pat == 2) { k = u * 4.2 - 0.3 - 0.12 * (v - 0.5) + 0.45 * (v - 0.5) * (v - 0.5) + 0.06 * n1; w = lerp(0.13, 0.08, u); }
+else { lines = 0; }
 float dl = abs(frac(k) - 0.5);
-float w = lerp(0.11, 0.07, u);
-float ml = 1 - smoothstep(w, w + 0.035, dl);
-float edge = (1 - smoothstep(w + 0.035, w + 0.075, dl)) - ml;
-float3 deep = float3(0.02, 0.16, 0.75), teal = float3(0.0, 0.62, 0.72);
-float3 col = lerp(deep, teal, saturate(v * 0.9 + n1 * 0.5 - 0.2));
-// A row of bright dots in the middle of each blue band.
-float mid = 1 - smoothstep(0.0, 0.05, abs(dl - 0.5));
-float dots = step(0.5, frac(sin(floor(k) * 91.7 + floor(u * 14.0) * 13.3) * 43758.5453)) * (1 - smoothstep(0.35, 0.5, abs(frac(u * 14.0) - 0.5) * 2.0));
-col = lerp(col, float3(0.35, 0.95, 1.0), mid * dots * 0.9);
-float3 orange = float3(1.0, 0.5, 0.05);
-col = lerp(col, float3(0.01, 0.03, 0.18), saturate(edge));
-col = lerp(col, orange, ml);
-// A warm yellow face with its own short stripes, and a paler belly.
-float face = 1 - smoothstep(0.12, 0.24, u);
-float3 faceCol = lerp(float3(1.0, 0.82, 0.12), float3(0.05, 0.3, 0.85), ml * 0.8);
-col = lerp(col, faceCol, face * 0.85);
-float belly = 1 - smoothstep(0.1, 0.32, v);
-col = lerp(col, float3(0.8, 0.9, 1.0), belly * 0.3);
-// Scales: overlapping rows, each scale's back edge raised so it catches the light, with a faint pearly sheen.
-float2 sc = float2(u * 44.0, v * 20.0);
-sc.x += 0.5 * fmod(floor(sc.y), 2.0);
-float2 cell = frac(sc) - float2(0.35, 0.5);
-float scaleOn = smoothstep(0.17, 0.3, u) * (1 - smoothstep(0.93, 1.0, u));
+float ml = lines * (1 - smoothstep(w, w + 0.03, dl));
+float edge = lines * (1 - smoothstep(w + 0.03, w + 0.07, dl)) - ml;
+// Spots in staggered rows, each its own size and a little off the grid.
+float spot = 0, spotEdge = 0;
+float2 sg = (pat == 4) ? float2(u * 15.0, (v - 0.5) * 6.5) : float2(u * 24.0, (v - 0.5) * 10.0);
+sg += float2(0.35, 0.3) * (float2(n1, n2) - 0.5);
+float srow = floor(sg.y);
+sg.x += 0.5 * fmod(abs(srow), 2.0);
+float2 sid = floor(sg);
+float sh = frac(sin(dot(sid, float2(41.3, 289.1))) * 43758.5453);
+float2 sf = frac(sg) - 0.5 + (float2(sh, frac(sh * 7.13)) - 0.5) * 0.3;
+float srad = (pat == 4) ? lerp(0.2, 0.33, frac(sh * 3.7)) : lerp(0.12, 0.22, frac(sh * 3.7));
+float sd = length(sf);
+if (pat >= 3) { spot = 1 - smoothstep(srad, srad + 0.05, sd); spotEdge = (1 - smoothstep(srad + 0.05, srad + 0.12, sd)) - spot; }
+
+// Base colour: lighter toward the back. Two-tone (pat 3): front colour to back colour along a soft wavy curve.
+float3 col = lerp(base1, base2, saturate(v * 0.8 + n1 * 0.4 - 0.25));
+if (pat == 3) {
+  float split = smoothstep(-0.07, 0.07, u - (0.42 + 0.22 * (0.5 - v) + 0.03 * sin(v * 11.0) + 0.08 * (n1 - 0.5)));
+  col = lerp(base1 * lerp(0.8, 1.1, v), base2, split);
+  spot *= split; spotEdge *= split;
+}
+col = lerp(col, markEdge, saturate(edge));
+col = lerp(col, mark, ml);
+col = lerp(col, markEdge, saturate(spotEdge));
+col = lerp(col, mark, spot);
+// The test fish: a row of bright dots in the middle of each blue band.
+if (pat == 0) {
+  float mid = 1 - smoothstep(0.0, 0.05, abs(dl - 0.5));
+  float dots = step(0.5, frac(sin(floor(k) * 91.7 + floor(u * 14.0) * 13.3) * 43758.5453)) * (1 - smoothstep(0.35, 0.5, abs(frac(u * 14.0) - 0.5) * 2.0));
+  col = lerp(col, dotCol, mid * dots * 0.9);
+}
+
+// The gill cover's back edge: a curve behind the eye, furthest back at mid height (HeroFish.cpp, GillT).
+float hv = (v - 0.46) / 0.43;
+float ug = 0.225 - 0.08 * hv * hv;
+float gd = u - ug;
+float gm = 1 - smoothstep(0.3, 0.42, abs(v - 0.46));
+// The face colour ends along that curve, softly and a little unevenly, not in a straight line.
+float fb = ug - 0.025 + 0.012 * sin(v * 14.0) + 0.03 * (n2 - 0.5);
+float faceM = (1 - smoothstep(fb - 0.07, fb + 0.025, u)) * faceAmt;
+float fl = ml;
+if (pat >= 2) { float k2 = v * 9.0 - u * 5.0 + 0.4 * sin(u * 30.0 + v * 6.0); fl = 1 - smoothstep(0.07, 0.1, abs(frac(k2) - 0.5)); }
+col = lerp(col, lerp(face, faceLine, fl * 0.85), faceM);
+// A paler belly.
+col = lerp(col, bellyCol, (1 - smoothstep(0.08, 0.32, v)) * bellyAmt);
+// The cover's edge: a fine dark line, lit just in front where the plate's rim catches the light.
+float gline = (1 - smoothstep(0.003, 0.009, abs(gd + 0.004))) * gm;
+float glit = smoothstep(-0.03, -0.008, gd) * (1 - smoothstep(-0.008, -0.002, gd)) * gm;
+col = lerp(col, col * 0.3, gline * 0.85);
+col += col * 0.35 * glit;
+float gTilt = 0.7 * (1 - smoothstep(0.0, 0.012, abs(gd))) * gm;
+
+// Scales: overlapping rows, smaller at the head and tail and larger mid-flank (the rows bunch where dens is high),
+// each row nudged and each scale a little off the grid and its own size, so they don't read as a brick wall.
+float dens = 1.0 + 0.42 * cos(6.2832 * u);
+float su = u + 0.42 * sin(6.2832 * u) / 6.2832;
+float2 s2 = float2(su * 40.0 + 0.5 * (n2 - 0.5), (v - 0.5) * 18.0 * dens + 0.45 * (n1 - 0.5));
+float srow2 = floor(s2.y);
+s2.x += 0.5 * fmod(abs(srow2), 2.0) + 0.18 * (frac(sin(srow2 * 78.23) * 43758.5453) - 0.5);
+float2 cid = floor(s2);
+float hc = frac(sin(dot(cid, float2(12.99, 78.23))) * 43758.5453);
+float hc2 = frac(hc * 13.7);
+float2 cell = (frac(s2) - float2(0.35, 0.5) + (float2(hc, hc2) - 0.5) * 0.1) / lerp(0.88, 1.12, hc2);
+float scaleOn = smoothstep(ug + 0.005, ug + 0.06, u) * (1 - smoothstep(0.95, 1.0, u));
 float lift = saturate(1.0 - length(cell) * 1.6);
-float3 nrm = normalize(float3((cell.x * 1.1 + 0.25) * scaleOn, cell.y * 0.9 * scaleOn, 1.0));
 float rim = smoothstep(0.36, 0.5, length(cell)) * scaleOn;
+// About one scale in five is tipped further and smoother, so it flashes as the fish turns.
+float glinty = step(0.8, hc) * scaleOn;
+float tilt = lerp(1.0, 1.8, glinty);
+float3 nrm = normalize(float3((cell.x * 1.1 + 0.25 + (hc2 - 0.5) * 0.5 * glinty) * scaleOn * tilt + gTilt, cell.y * 0.9 * scaleOn * tilt, 1.0));
 col *= 1.0 - 0.22 * rim;
-col += float3(0.06, 0.12, 0.16) * lift * scaleOn;
-// The eye: a domed lens over a gold iris with fine streaks and a dark outer ring, a blue-black pupil, two catch lights.
-float2 e = float2((u - 0.115) * 1.0, (v - 0.6) * 0.42);
-float er = length(e);
-float iris = 1 - smoothstep(0.03, 0.033, er);
-float pupil = 1 - smoothstep(0.015, 0.0175, er);
-float glint = (1 - smoothstep(0.003, 0.005, length(e - float2(0.008, 0.009)))) + 0.5 * (1 - smoothstep(0.0015, 0.003, length(e - float2(-0.007, -0.006))));
-float ang = atan2(e.y, e.x);
-float streak = 0.5 + 0.5 * sin(ang * 23.0 + er * 300.0);
-float3 ring = lerp(float3(0.85, 0.3, 0.04), float3(1.0, 0.85, 0.25), saturate((er - 0.015) / 0.015));
-ring *= lerp(0.75, 1.1, streak);
-ring = lerp(ring, float3(0.05, 0.03, 0.02), smoothstep(0.026, 0.031, er));
-col = lerp(col, ring, iris);
-col = lerp(col, float3(0.004, 0.008, 0.02), pupil);
-float3 dome = normalize(float3(e.x / 0.033 * 0.7, e.y / 0.033 * 0.7, 1.0));
-Rough = lerp(lerp(0.3, 0.42, rim), 0.03, iris);
-Spec = lerp(lerp(0.55, 0.8, lift * scaleOn), 1.0, iris);
-N = lerp(nrm, dome, iris);
-Glow = float3(1, 1, 1) * glint * 1.5 + col * 0.05;
+col += float3(0.05, 0.1, 0.18) * lift * scaleOn;
+float twinkle = glinty * pow(saturate(sin(Time * 1.3 + hc * 40.0)), 12.0) * lift * lift;
+Rough = lerp(lerp(0.28, 0.4, rim), 0.1, glinty * lift);
+Spec = saturate(lerp(0.55, 0.85, lift * scaleOn) + 0.15 * glinty);
+N = nrm;
+Glow = col * 0.05 + float3(0.8, 0.9, 1.0) * twinkle * 0.35;
 return col;
 )");
 
-	// The detail fish's fins: see-through webbing tinted like the body, rays that wave, branch toward the edge and are
-	// jointed, a soft join to the body and a lit blue edge. Colour R says which fin. Outputs: base colour, and Opac, Rough.
+	// The detailed fish's fins: webbing that starts in the body's own colour at the root, rays that wave, split and are
+	// jointed (the dorsal's are fine bright spines over darker, saturated webbing, its edge a row of points), a bright
+	// edge and see-through webbing. Colour R says which fin, B the scheme. Outputs: base colour, and Opac, Rough.
 	const TCHAR* HeroFinCode = TEXT(R"(
+// Which fin (vertex colour R): tail 0, dorsal 0.1, anal 0.4, side 0.75, belly 1. Which scheme (B), as on the body.
 float which = Col.r;
+int fin = (which < 0.05) ? 0 : ((which < 0.38) ? 1 : ((which < 0.7) ? 2 : ((which < 0.95) ? 3 : 4)));
+float sb = Col.b;
+int scheme = (sb < 0.05) ? 0 : ((sb < 0.38) ? 1 : ((sb < 0.7) ? 2 : ((sb < 0.95) ? 3 : 4)));
 float a = UV.x, b = UV.y;
-float rays = (which < 0.6) ? 18.0 : 10.0;
+// Palette: the body colours a fin grows out of (back, belly, tail root; rootRamp says where along a dorsal or anal fin
+// the back colour gives way to the tail's), then the webbing (root to edge), the rays, the edge and the spots.
+float3 top = float3(0.02, 0.12, 0.85), low = float3(0.2, 0.3, 0.85), tailRoot = float3(0.02, 0.09, 0.72);
+float2 rootRamp = float2(0.2, 0.8);
+float3 web1 = float3(1.0, 0.38, 0.02), web2 = float3(0.015, 0.07, 0.62);
+float3 rayCol = float3(1.0, 0.92, 0.6), edgeCol = float3(0.1, 0.7, 1.0), spotCol = float3(0.01, 0.03, 0.3);
+float spots = 1;
+if (scheme == 1) {
+  top = float3(0.05, 0.25, 1.0); low = float3(0.9, 0.82, 0.5); tailRoot = float3(0.04, 0.2, 0.9);
+  web1 = float3(1.0, 0.72, 0.03); web2 = float3(1.0, 0.52, 0.0);
+  rayCol = float3(1.0, 0.97, 0.75); edgeCol = float3(0.03, 0.2, 1.0); spots = 0;
+} else if (scheme == 2) {
+  top = float3(1.0, 0.46, 0.04); low = float3(1.0, 0.58, 0.25); tailRoot = float3(1.0, 0.38, 0.02);
+  web1 = float3(1.0, 0.36, 0.02); web2 = float3(1.0, 0.26, 0.0);
+  rayCol = float3(1.0, 0.86, 0.6); edgeCol = float3(0.02, 0.02, 0.02); spots = 0;
+} else if (scheme == 3) {
+  top = float3(0.42, 0.05, 0.85); low = float3(0.4, 0.04, 0.8); tailRoot = float3(1.0, 0.8, 0.02);
+  rootRamp = float2(0.0, 0.15);
+  web1 = (fin >= 3) ? float3(0.5, 0.1, 0.95) : float3(1.0, 0.78, 0.02);
+  web2 = (fin >= 3) ? float3(0.32, 0.02, 0.72) : float3(1.0, 0.6, 0.0);
+  rayCol = float3(1.0, 0.95, 0.65); edgeCol = float3(0.6, 0.15, 1.0); spotCol = float3(0.4, 0.05, 0.8);
+} else if (scheme == 4) {
+  top = float3(0.55, 1.0, 0.12); low = float3(0.8, 1.0, 0.5); tailRoot = float3(0.45, 0.9, 0.05);
+  web1 = float3(0.55, 1.0, 0.1); web2 = float3(1.0, 0.25, 0.6);
+  rayCol = float3(1.0, 1.0, 0.85); edgeCol = float3(1.0, 0.18, 0.55); spotCol = float3(0.9, 0.1, 0.5);
+}
+float3 rootCol = tailRoot;
+if (fin == 1) rootCol = lerp(top, tailRoot, smoothstep(rootRamp.x, rootRamp.y, a));
+else if (fin == 2) rootCol = lerp(low, tailRoot, smoothstep(rootRamp.x, rootRamp.y, a));
+else if (fin == 3) rootCol = lerp(top, low, 0.5);
+else if (fin == 4) rootCol = low;
+
+float rays = (fin == 0) ? 22.0 : ((fin == 1) ? 16.0 : ((fin == 2) ? 13.0 : ((fin == 3) ? 14.0 : 9.0)));
 // Rays bend a little and are not evenly spaced.
-float ra = a * rays + 0.22 * sin(b * 5.0 + a * 17.0) + 0.15 * sin(a * 41.0);
+float ra = a * rays + 0.18 * sin(b * 5.0 + a * 17.0) + 0.1 * sin(a * 41.0);
 float rr = abs(frac(ra) - 0.5);
-float rw = lerp(0.13, 0.06, b);
-float ray = 1 - smoothstep(rw, rw + 0.08, rr);
-// Past halfway out, each ray splits in two.
-float rr2 = abs(frac(ra * 2.0) - 0.5);
-float ray2 = (1 - smoothstep(rw, rw + 0.08, rr2)) * smoothstep(0.5, 0.7, b);
-ray = max(ray, ray2 * 0.8);
-// Joints along the rays.
-ray *= 1 - 0.35 * (1 - smoothstep(0.03, 0.07, abs(frac(b * 13.0 + a * 3.0) - 0.5)));
-// Webbing: body teal at the root, warm orange in the middle, deep blue toward the edge.
-float3 web = lerp(float3(0.0, 0.5, 0.65), float3(1.0, 0.45, 0.05), smoothstep(0.1, 0.45, b));
-web = lerp(web, float3(0.05, 0.18, 0.8), smoothstep(0.6, 0.9, b));
-if (which > 0.7) web = lerp(float3(1.0, 0.7, 0.15), float3(1.0, 0.45, 0.05), b);
-float3 rayCol = lerp(float3(1.0, 0.7, 0.2), float3(0.4, 0.8, 1.0), smoothstep(0.55, 0.9, b));
-float3 col = lerp(web, rayCol, ray * 0.6);
+// Thin rays, thinner toward the edge; the dorsal's are fine spines.
+float rw = (fin == 1) ? lerp(0.05, 0.025, b) : lerp(0.08, 0.035, b);
+float ray = 1 - smoothstep(rw, rw + 0.045, rr);
+if (fin != 1) {
+  // Past halfway out, each soft ray splits in two, and the soft rays are jointed.
+  float rr2 = abs(frac(ra * 2.0) - 0.5);
+  ray = max(ray, (1 - smoothstep(rw, rw + 0.045, rr2)) * smoothstep(0.5, 0.7, b) * 0.85);
+  ray *= 1 - 0.35 * (1 - smoothstep(0.03, 0.07, abs(frac(b * 13.0 + a * 3.0) - 0.5)));
+}
+float3 web = lerp(web1, web2, smoothstep(0.5, 0.92, b));
+// The dorsal's webbing: darker and more saturated, so the bright spines stand out against it.
+if (fin == 1) { float lum = dot(web, float3(0.3, 0.59, 0.11)); web = saturate(lerp(float3(lum, lum, lum), web, 1.35) * 0.7); }
+// At the root the fin takes the body's own colour, so it grows out of the body with no line.
+float rootBlend = 1 - smoothstep(0.05, 0.3, b);
+web = lerp(web, rootCol, rootBlend);
+float3 col = lerp(web, rayCol, ray * (1 - rootBlend * 0.8));
 // Dark-ringed spots between the rays on the tail and dorsal, smaller toward the edge.
 float2 sp = float2(ra, b * 7.0 + 0.3 * sin(a * 9.0));
 float sr = lerp(0.24, 0.14, b);
-float spot = (which < 0.1 || (which > 0.2 && which < 0.3)) ? (1 - smoothstep(sr - 0.04, sr, length(frac(sp) - 0.5))) : 0;
-col = lerp(col, float3(0.02, 0.06, 0.35), spot * (1 - ray) * 0.85);
-// A bright electric-blue edge.
-float rimEdge = smoothstep(0.88, 0.95, b);
-col = lerp(col, float3(0.1, 0.75, 1.0), rimEdge);
-float join = smoothstep(0.0, 0.12, b);
-Opac = saturate(lerp(0.3, 0.8, ray) + rimEdge * 0.35) * (1 - smoothstep(0.985, 1.0, b)) * lerp(0.35, 1.0, join);
-Rough = lerp(0.45, 0.3, ray);
+float spot = (fin <= 1) ? spots * (1 - smoothstep(sr - 0.04, sr, length(frac(sp) - 0.5))) * smoothstep(0.2, 0.35, b) : 0;
+col = lerp(col, spotCol, spot * (1 - ray) * 0.85);
+// The edge: between the rays the webbing stops short of their tips (most on the dorsal, whose edge becomes a row of
+// points), with a bright edge colour along it.
+float notch = (fin == 1) ? 0.2 : ((fin == 2) ? 0.09 : ((fin == 0) ? 0.04 : 0.03));
+float webEnd = 1.0 - notch * pow(saturate(rr * 2.0), 1.5);
+float webCut = 1 - smoothstep(webEnd - 0.035, webEnd, b);
+float rimEdge = smoothstep(webEnd - 0.1, webEnd - 0.04, b) * webCut;
+col = lerp(col, edgeCol, rimEdge * (1 - ray * 0.6));
+// See-through webbing (clearest on the side fins), nearly solid rays, solid at the root where it meets the body.
+float webOp = (fin == 3) ? 0.25 : ((fin == 1) ? 0.6 : 0.45);
+webOp = lerp(0.92, webOp, smoothstep(0.03, 0.3, b));
+float rayOp = lerp(0.95, 0.75, b);
+float tipFade = 1 - smoothstep(0.97, 1.0, b);
+Opac = saturate(max(webOp * webCut + rimEdge * 0.35, ray * rayOp * tipFade));
+Rough = lerp(0.42, 0.22, ray);
 return col;
 )");
 
-	// Both parts of the detail fish swim the same wave: sideways, growing toward the tail; the side fins flutter.
+	// Both parts of the detailed fish swim the same wave: sideways, growing toward the tail; the side fins flutter.
 	const TCHAR* HeroSwimCode = TEXT(R"(
 float t = Time;
 float along = Col.g;
 float wave = sin(t * 5.0 - along * 5.0) * along * along * 1.1;
-float flutter = (Col.r > 0.7 && Col.r < 0.9) ? sin(t * 9.0 + UV.x * 2.0) * UV.y * 0.6 : 0;
+// The side fins (colour R 0.75, read 0.7 to 0.95; HeroFish.cpp) flutter.
+float flutter = (Col.r > 0.7 && Col.r < 0.95) ? sin(t * 9.0 + UV.x * 2.0) * UV.y * 0.6 : 0;
 return float3(0.0, wave + flutter, 0.0);
 )");
 
@@ -571,12 +729,13 @@ return float3(0.0, wave + flutter, 0.0);
 			Finish(M);
 		}
 		{
-			// The detail test fish's body (HeroFish.h): painted from its UVs, tangent-space scales, glossy eye.
+			// The detailed fish's body (HeroFish.h): painted from its UVs and vertex colour, tangent-space scales, glossy eye.
 			UMaterial* M = FreshMaterial(TEXT("M_HeroFishBody"));
 			M->bUsedWithNanite = false;
 			M->bTangentSpaceNormal = true;
 			UMaterialExpressionCustom* C = Custom(M, HeroBodyCode, CMOT_Float3,
-				{ FPin(TEXT("UV"), Node<UMaterialExpressionTextureCoordinate>(M, -900, 400)) },
+				{ FPin(TEXT("UV"), Node<UMaterialExpressionTextureCoordinate>(M, -900, 400)), FPin(TEXT("Col"), Node<UMaterialExpressionVertexColor>(M, -900, 200)),
+				  FPin(TEXT("Time"), Node<UMaterialExpressionTime>(M, -900, 100)) },
 				{ TPair<FString, ECustomMaterialOutputType>(TEXT("Rough"), CMOT_Float1), TPair<FString, ECustomMaterialOutputType>(TEXT("N"), CMOT_Float3),
 				  TPair<FString, ECustomMaterialOutputType>(TEXT("Spec"), CMOT_Float1), TPair<FString, ECustomMaterialOutputType>(TEXT("Glow"), CMOT_Float3) });
 			UMaterialEditingLibrary::ConnectMaterialProperty(C, TEXT(""), MP_BaseColor);
@@ -594,7 +753,7 @@ return float3(0.0, wave + flutter, 0.0);
 			Finish(M);
 		}
 		{
-			// The detail fish's fins: see-through, two-sided, lit.
+			// The detailed fish's fins: see-through, two-sided, lit.
 			UMaterial* M = FreshMaterial(TEXT("M_HeroFishFin"));
 			M->bUsedWithNanite = false;
 			M->TwoSided = true;
@@ -751,9 +910,17 @@ int32 UFishtankAssetsCommandlet::Main(const FString& Params)
 	{
 		Failed += SaveMesh(TEXT("Fish_") + Sp.Id, Layout.BuildSpecies(Sp), FishMaterial, false, false) ? 0 : 1;
 	}
-	// The detail test fish (HeroFish.h), 24 cm long.
-	Failed += SaveMesh(TEXT("HeroFish_Body"), HeroFishShapes::Body(24.f), SeaMeshAsset::LoadMaterial(TEXT("M_HeroFishBody")), false, false) ? 0 : 1;
-	Failed += SaveMesh(TEXT("HeroFish_Fins"), HeroFishShapes::Fins(24.f), SeaMeshAsset::LoadMaterial(TEXT("M_HeroFishFin")), false, false) ? 0 : 1;
+	// The detailed fish (HeroFish.h), 24 cm long: the test fish (HeroFish_Body, HeroFish_Fins) and each reef species
+	// (HeroFish1_Body and so on), all painted by the same two materials.
+	UMaterialInterface* HeroBodyMat = SeaMeshAsset::LoadMaterial(TEXT("M_HeroFishBody"));
+	UMaterialInterface* HeroFinMat = SeaMeshAsset::LoadMaterial(TEXT("M_HeroFishFin"));
+	for (int32 h = 0; h < HeroFishShapes::NumSpecies(); ++h)
+	{
+		const FHeroLook Look = HeroFishShapes::Species(h);
+		UE_LOG(LogFishtankAssets, Display, TEXT("  Detailed fish %d: %s"), h, *HeroFishShapes::SpeciesName(h));
+		Failed += SaveMesh(HeroFishShapes::MeshName(h, false), HeroFishShapes::Body(Look, 24.f), HeroBodyMat, false, false) ? 0 : 1;
+		Failed += SaveMesh(HeroFishShapes::MeshName(h, true), HeroFishShapes::Fins(Look, 24.f), HeroFinMat, false, false) ? 0 : 1;
+	}
 	UE_LOG(LogFishtankAssets, Display, TEXT("Built %d sea pieces and %d species in %.1f s, %d failed"), Pieces.Num(), Layout.GetSpecies().Num(), FPlatformTime::Seconds() - Start, Failed);
 	return Failed == 0 ? 0 : 1;
 }

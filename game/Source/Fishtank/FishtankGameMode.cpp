@@ -169,10 +169,18 @@ void AFishtankGameMode::StartPlay()
 		}
 	}
 	SpawnWater();
-	if (FParse::Param(FCommandLine::Get(), TEXT("FTHero")))
+	// -FTHero shows the detailed test fish; -FTHero=N shows detailed species N instead (0 the test fish, 1 to 4 the
+	// reef species in HeroFish.cpp).
+	int32 HeroSpecies = -1;
+	if (!FParse::Value(FCommandLine::Get(), TEXT("FTHero="), HeroSpecies) && FParse::Param(FCommandLine::Get(), TEXT("FTHero")))
+	{
+		HeroSpecies = 0;
+	}
+	if (HeroSpecies >= 0)
 	{
 		Hero = World->SpawnActor<AHeroFish>();
-		Hero->Dress(24.f);
+		Hero->Dress(24.f, HeroSpecies);
+		UE_LOG(LogFishtank, Display, TEXT("-FTHero: detailed fish %d (%s)"), HeroSpecies, *HeroFishShapes::SpeciesName(HeroSpecies));
 	}
 	// 0.2.1 frame rate. On Ernest (Intel Arc 140V) the packaged game ran at about 20 frames a second on Unreal's
 	// top ("Epic") quality and 32 with shadows, Lumen lighting and reflections one step down at "High", with no
