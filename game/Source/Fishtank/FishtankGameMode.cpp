@@ -39,8 +39,14 @@ namespace
 	// The water's colour near the surface and at the bottom of the drop-off, and how thick it is at each (times the
 	// WaterDensity setting). Thinner than 0.2.x (0.9 everywhere): about 45 to 50 m can be seen in the shallows, and
 	// the colour fades more gently with distance and depth than real water would.
-	const FLinearColor ShallowWater(0.03f, 0.17f, 0.38f);
-	const FLinearColor DeepWater(0.005f, 0.035f, 0.12f);
+	// 0.3.1: lighter and less saturated near the surface (was 0.03, 0.17, 0.38), so the view at eye level reads as
+	// clear sunlit blue rather than a band of dark saturated blue, and matches the water colour the surface eases into
+	// towards the horizon (M_SeaSurface). The deep is lifted a little too (was 0.005, 0.035, 0.12).
+	const FLinearColor ShallowWater(0.07f, 0.32f, 0.62f);
+	const FLinearColor DeepWater(0.01f, 0.07f, 0.2f);
+	// 0.3.1: a phone draws no volumetric fog (see SpawnWater), so it has none of the sun's light scattered in the
+	// water: its fog is this much brighter to make up for it.
+	constexpr float PhoneFogLift = 1.25f;
 	constexpr float ShallowFog = 0.5f;
 	constexpr float DeepFog = 0.75f;
 }
@@ -199,6 +205,7 @@ void AFishtankGameMode::StartPlay()
 			V->Set(TEXT("75"), ECVF_SetByGameSetting);
 		}
 		// 0.3.0: the light shafts come from the volumetric fog; on a phone it is worked out on a coarser grid.
+		// (0.3.1: a phone draws no volumetric fog at all, SpawnWater; this grid is kept for tests that turn it on.)
 		static const TCHAR* PhoneFog[][2] = {
 			{ TEXT("r.VolumetricFog.GridPixelSize"), TEXT("16") },
 			{ TEXT("r.VolumetricFog.GridSizeZ"), TEXT("64") },
@@ -426,7 +433,10 @@ void AFishtankGameMode::SpawnWater()
 		F->SetFogInscatteringColor(ShallowWater);
 		F->SetFogMaxOpacity(1.f);
 		F->SetStartDistance(0.f);
-		F->SetVolumetricFog(!IsOff(TEXT("volfog")));
+		// 0.3.1: no volumetric fog on a phone. It was the light shafts' cost there: a grid of cells through the
+		// water, each lit by the sun through the caustics light function, every frame. The phone keeps the plain
+		// height fog (a little brighter, PhoneFogLift) and the caustics on the bottom.
+		F->SetVolumetricFog(!IsOff(TEXT("volfog")) && !bPhone);
 		F->SetVolumetricFogScatteringDistribution(0.75f);
 		F->SetVolumetricFogAlbedo(FColor(150, 215, 255));
 		F->SetVolumetricFogExtinctionScale(0.8f * Density);
@@ -533,7 +543,7 @@ void AFishtankGameMode::SetDepthLight()
 	{
 		// Bright clear blue near the surface, deep blue and a little thicker at the drop-off.
 		const float Density = GetDefault<UFishtankSettings>()->WaterDensity;
-		WaterFog->SetFogInscatteringColor(FMath::Lerp(DeepWater, ShallowWater, F));
+		WaterFog->SetFogInscatteringColor(FMath::Lerp(DeepWater, ShallowWater, F) * (FishtankPhone::IsPhone() ? PhoneFogLift : 1.f));
 		WaterFog->SetFogDensity(FMath::Lerp(DeepFog, ShallowFog, F) * Density);
 	}
 	// Auto exposure would brighten the deep straight back up; hold it down from +1.3 (Unreal's default is +1),

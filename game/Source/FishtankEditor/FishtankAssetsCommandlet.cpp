@@ -276,13 +276,50 @@ float ray = sin(t * 0.5 - u * 1.5) * u * u * Amp;
 return float3(0.0, fish * (1.0 - isRay), ray * isRay);
 )");
 
-	// 0.3.0: a brighter, bluer surface seen from below, with a glint where the sun shines through.
+	// The surface seen from below. 0.3.1: 0.3.0's products of sines read as a tiled grid of white blobs, and the surface
+	// stayed bright right down to the horizon, ending in a hard line against the water. Now:
+	// - three layers of value noise at about 5.5 m, 1.8 m and 0.6 m, each on its own turned grid, drifting its own way
+	//   and bent by the layer before, so nothing repeats; bright threads where they cross, like light focused by waves;
+	// - bright only in the window of sky straight overhead (under water the sky shows within about 49 degrees of
+	//   straight up; further out the surface mirrors the water below), easing into the water's colour towards the
+	//   horizon, so there is no line where the surface meets the water;
+	// - the sun's glow where it shines through, at its angle under water (bent from 62 to 69 degrees up).
+	// Rel is this point less the camera's position. Outputs: colour, and Opac.
 	const TCHAR* SurfaceCode = TEXT(R"(
 float2 p = Pos.xy / 100.0;
-float w = sin(p.x * 0.7 + Time * 0.8) * sin(p.y * 0.9 - Time * 0.6) + 0.5 * sin(p.x * 2.3 - p.y * 1.7 + Time * 1.4);
-float b = 0.5 + 0.25 * w;
-float glint = pow(saturate(0.5 + 0.5 * sin(p.x * 3.7 + Time * 1.9) * sin(p.y * 4.1 - Time * 1.6)), 8.0);
-return float3(0.35, 0.74, 1.0) * (1.6 + 2.2 * b) + float3(1.0, 0.98, 0.9) * glint * 2.0;
+float3 v = normalize(Rel);
+float up = saturate(v.z);
+float nz[3] = { 0.0, 0.0, 0.0 };
+[unroll] for (int o = 0; o < 3; o++)
+{
+	float2 q = p;
+	if (o == 0) { q = float2(0.8 * p.x - 0.6 * p.y, 0.6 * p.x + 0.8 * p.y) * 0.18 + float2(0.05, 0.03) * Time; }
+	if (o == 1) { q = float2(0.28 * p.x - 0.96 * p.y, 0.96 * p.x + 0.28 * p.y) * 0.55 + float2(-0.11, 0.07) * Time + nz[0] * 1.3; }
+	if (o == 2) { q = p * 1.7 + float2(0.19, -0.23) * Time + nz[1] * 0.9; }
+	float2 i = floor(q);
+	float2 f = frac(q);
+	f = f * f * (3.0 - 2.0 * f);
+	float a = frac(sin(dot(i, float2(127.1, 311.7))) * 43758.5453);
+	float b = frac(sin(dot(i + float2(1.0, 0.0), float2(127.1, 311.7))) * 43758.5453);
+	float c = frac(sin(dot(i + float2(0.0, 1.0), float2(127.1, 311.7))) * 43758.5453);
+	float d = frac(sin(dot(i + float2(1.0, 1.0), float2(127.1, 311.7))) * 43758.5453);
+	nz[o] = lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y);
+}
+float swell = nz[0] * 0.5 + nz[1] * 0.33 + nz[2] * 0.17;
+float threads = pow(saturate(1.0 - abs(nz[1] - nz[2]) * 3.0), 5.0) * saturate(swell * 1.6 - 0.2);
+// Fine detail fades towards the horizon, before it shrinks to a shimmer.
+float detail = smoothstep(0.08, 0.5, up);
+float window = smoothstep(0.42, 0.8, up);
+float3 water = float3(0.1, 0.4, 0.74);
+float3 sky = float3(0.55, 0.86, 1.0) * (2.2 + 1.6 * up) * (0.75 + 0.5 * lerp(0.5, swell, detail));
+sky += float3(0.85, 0.97, 1.0) * threads * detail * 2.4;
+float3 toSun = float3(-0.121, -0.332, 0.935);
+float sunAt = saturate(dot(v, toSun));
+sky += float3(1.0, 0.97, 0.88) * (pow(sunAt, 80.0) * 6.0 + pow(sunAt, 10.0) * 0.8);
+// Outside the window, the surface is a dim mirror of the water, still moving a little.
+float3 mirror = water * (0.85 + 0.3 * lerp(0.5, swell, detail)) * lerp(1.0, 1.6, smoothstep(0.1, 0.42, up));
+Opac = lerp(1.0, 0.9, window);
+return lerp(mirror, sky, window);
 )");
 
 	// The sun's light function: moving caustics on the sand and reef, and broad bands of brighter light. 0.3.0: each
@@ -793,9 +830,13 @@ return float3(0.0, wave + flutter, 0.0);
 			M->SetShadingModel(MSM_Unlit);
 			M->TwoSided = true;
 			M->bUsedWithNanite = false;
-			UMaterialExpressionCustom* C = Custom(M, SurfaceCode, CMOT_Float3, { FPin(TEXT("Pos"), WorldPos(M, false)), FPin(TEXT("Time"), Node<UMaterialExpressionTime>(M, -900, 300)) });
+			UMaterialExpressionWorldPosition* Rel = Node<UMaterialExpressionWorldPosition>(M, -900, 500);
+			Rel->WorldPositionShaderOffset = WPT_CameraRelative;
+			UMaterialExpressionCustom* C = Custom(M, SurfaceCode, CMOT_Float3,
+				{ FPin(TEXT("Pos"), WorldPos(M, false)), FPin(TEXT("Time"), Node<UMaterialExpressionTime>(M, -900, 300)), FPin(TEXT("Rel"), Rel) },
+				{ TPair<FString, ECustomMaterialOutputType>(TEXT("Opac"), CMOT_Float1) });
 			UMaterialEditingLibrary::ConnectMaterialProperty(C, TEXT(""), MP_EmissiveColor);
-			UMaterialEditingLibrary::ConnectMaterialProperty(Const(M, 0.85f, 200), TEXT(""), MP_Opacity);
+			UMaterialEditingLibrary::ConnectMaterialProperty(C, TEXT("Opac"), MP_Opacity);
 			Finish(M);
 		}
 		{
