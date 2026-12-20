@@ -61,7 +61,7 @@ void AFishtankHUD::Tick(float DeltaSeconds)
 	{
 		if (PlayerOwner->WasInputKeyJustPressed(EKeys::H))
 		{
-			bShowControls = !bShowControls;
+			HelpLevel = HelpLevel == 1 ? 2 : (HelpLevel == 2 ? 0 : 1);
 		}
 		if (PlayerOwner->WasInputKeyJustPressed(EKeys::M) || PlayerOwner->WasInputKeyJustPressed(EKeys::Tab))
 		{
@@ -152,7 +152,7 @@ void AFishtankHUD::Tick(float DeltaSeconds)
 			}
 			else if (HelpBox.bIsValid && HelpBox.IsInside(At))
 			{
-				bShowControls = !bShowControls;
+				HelpLevel = HelpLevel == 1 ? 2 : (HelpLevel == 2 ? 0 : 1);
 			}
 		}
 		bTouchWasDown = bDown;
@@ -264,14 +264,20 @@ void AFishtankHUD::DrawHUD()
 		DrawRect(Panel * Fade, Nx - 16.f * Scale, Ny - 8.f * Scale, Nw + 32.f * Scale, Nh + 16.f * Scale);
 		DrawText(Name, Ink * Fade, Nx, Ny, GEngine->GetMediumFont(), Scale * 1.6f);
 	}
-	if (bShowControls)
+	// 0.3.1: no help while the big map is open; it covered the map's lower left and its depth line.
+	HelpBox = FBox2D(ForceInit);
+	if (bBigMap)
 	{
-		DrawControls(Scale);
+		return;
+	}
+	if (HelpLevel > 0)
+	{
+		DrawControls(Scale, HelpLevel == 2);
 	}
 	else
 	{
 		// The hint sits where the help box was: bottom-left on a PC, top-left on a phone (clear of the left stick).
-		const TCHAR* Hint = bPhone ? TEXT("Tap here for help") : TEXT("H  show controls");
+		const TCHAR* Hint = bPhone ? TEXT("Tap here for help") : TEXT("H  help");
 		const float Hy = bPhone ? 20.f * Scale : Canvas->ClipY - 40.f * Scale;
 		float Hw = 0.f, Hh = 0.f;
 		GetTextSize(Hint, Hw, Hh, GEngine->GetMediumFont(), Scale);
@@ -429,8 +435,15 @@ void AFishtankHUD::DrawMap(const FSeaLayout& Layout, float X, float Y, float Siz
 	}
 }
 
-void AFishtankHUD::DrawControls(float Scale)
+void AFishtankHUD::DrawControls(float Scale, bool bFull)
 {
+	// 0.3.1: three short lines to start with (the 0.3.0 box had grown to eight and covered much of the lower left);
+	// H shows the full list.
+	static const TCHAR* PcShort[] = {
+		TEXT("WASD  swim,   arrows or mouse  turn"),
+		TEXT("M  map,   V  view,   B  boat"),
+		TEXT("H  more help"),
+	};
 	static const TCHAR* PcLines[] = {
 		TEXT("Turn:  arrow keys,  or Q and E,  or mouse / touchpad"),
 		TEXT("Swim:  W forward,  S back,  A and D sideways"),
@@ -439,9 +452,14 @@ void AFishtankHUD::DrawControls(float Scale)
 		TEXT("Map:  M,  then click a spot to swim there (any key stops)"),
 		TEXT("Camera view:  V"),
 		TEXT("Glass-bottom boat:  swim up under it and press B;  B again to leave"),
-		TEXT("Frame rate:  F      Full screen:  F11      Hide this:  H      Quit:  Esc"),
+		TEXT("Frame rate:  F      Full screen:  F11      Hide help:  H      Quit:  Esc"),
 	};
 	// 0.2.7: a phone has thumb sticks, not keys. The box sits top-left, clear of the left stick.
+	static const TCHAR* PhoneShort[] = {
+		TEXT("Left stick  swim,   right stick  turn"),
+		TEXT("Tap the map for the big map"),
+		TEXT("Tap here for more help"),
+	};
 	static const TCHAR* PhoneLines[] = {
 		TEXT("Left stick:  swim forward, back and sideways"),
 		TEXT("Right stick:  turn, and look up or down"),
@@ -452,8 +470,10 @@ void AFishtankHUD::DrawControls(float Scale)
 		TEXT("Hide this:  tap it"),
 	};
 	const bool bPhone = FishtankPhone::IsPhone();
-	const TCHAR* const* Lines = bPhone ? PhoneLines : PcLines;
-	const int32 Count = bPhone ? static_cast<int32>(UE_ARRAY_COUNT(PhoneLines)) : static_cast<int32>(UE_ARRAY_COUNT(PcLines));
+	const TCHAR* const* Lines = bPhone ? (bFull ? PhoneLines : PhoneShort) : (bFull ? PcLines : PcShort);
+	const int32 Count = bPhone
+		? (bFull ? static_cast<int32>(UE_ARRAY_COUNT(PhoneLines)) : static_cast<int32>(UE_ARRAY_COUNT(PhoneShort)))
+		: (bFull ? static_cast<int32>(UE_ARRAY_COUNT(PcLines)) : static_cast<int32>(UE_ARRAY_COUNT(PcShort)));
 	UFont* Font = GEngine->GetMediumFont();
 	const float Line = 26.f * Scale;
 	const float X = 20.f * Scale;

@@ -11,8 +11,9 @@ class UTexture2D;
 enum class EMapMark : uint8 { School, Octopus, Shark, Boat, Target };
 
 /**
- * What is drawn over the sea (0.2.0): the controls in the bottom-left corner (H hides them), a map of the cove in
- * the top-right with you on it (M makes it big), and how deep you are. Nothing is drawn while a screenshot is taken.
+ * What is drawn over the sea (0.2.0): the controls in the bottom-left corner (0.3.1: three short lines; H shows the
+ * full list, then hides it), a map of the cove in the top-right with you on it (M makes it big), and how deep you
+ * are. Nothing is drawn while a screenshot is taken.
  */
 UCLASS()
 class FISHTANK_API AFishtankHUD : public AHUD
@@ -28,7 +29,8 @@ private:
 	/** The map's picture: the seabed seen from above, shaded by depth, rock darker. Made once. */
 	void MakeMapPicture(const FSeaLayout& Layout);
 	void DrawMap(const FSeaLayout& Layout, float X, float Y, float Size, bool bLabels);
-	void DrawControls(float Scale);
+	/** 0.3.1: the help box: three short lines, or the full list (bFull). */
+	void DrawControls(float Scale, bool bFull);
 	/** 0.3.0: one marker, R across (half its size), centred on At (screen). */
 	void DrawMarker(EMapMark Kind, const FVector2D& At, float R);
 	/** 0.3.0: what each marker means, in the big map's bottom-left corner. */
@@ -42,7 +44,9 @@ private:
 	TObjectPtr<UTexture2D> MapPicture;
 
 	FBox2D MapArea = FBox2D(FVector2D(-12000.0, -10000.0), FVector2D(12000.0, 12000.0)); // cm, world
-	bool bShowControls = true;
+	/** 0.3.1: how much help shows: 1 three short lines (at the start), 2 the full list, 0 none but a hint. H (or a
+	 *  tap on the box on a phone) steps 1, 2, 0 and round again. */
+	int32 HelpLevel = 1;
 	bool bBigMap = false;
 	bool bShowFps = false;   // F (0.2.1)
 	// 0.2.7: where the small map and the help box (or its hint) were drawn, for a tap on a phone.
