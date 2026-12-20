@@ -707,9 +707,10 @@ void FSeaLayout::PlaceRocks()
 				FVector Radii(R * (0.8f + 0.5f * SeaNoise::Rand(i + 300, Seed)), R * (0.7f + 0.4f * SeaNoise::Rand(i + 400, Seed)), R * Squash * (0.75f + 0.5f * SeaNoise::Rand(i + 500, Seed)));
 				if (SeaNoise::Rand(i + 700, Seed) < Outcrops)
 				{
-					Radii.X *= 0.55f;
-					Radii.Y *= 0.6f;
-					Radii.Z *= 1.9f;
+					// 0.3.4: stouter (was 0.55, 0.6 and 1.9): the narrowest read as spikes from close by.
+					Radii.X *= 0.7f;
+					Radii.Y *= 0.75f;
+					Radii.Z *= 1.6f;
 				}
 				const float Undercut = SeaNoise::Rand(i + 800, Seed) < Overhang ? 0.25f + 0.2f * SeaNoise::Rand(i + 801, Seed) : 0.f;
 				AddRock(F, Pts[i], Radii, 360.f * SeaNoise::Rand(i + 600, Seed), Sink, bPile, Lift, Seed * 1000 + i, Rough, Undercut, CapVary);
