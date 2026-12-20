@@ -1,6 +1,7 @@
 #include "FishtankHUD.h"
 
 #include "Engine/Canvas.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Engine/Engine.h"
 #include "Engine/Font.h"
 #include "Engine/Texture2D.h"
@@ -221,8 +222,15 @@ void AFishtankHUD::DrawHUD()
 		return;
 	}
 	// Sized for the screen: everything is laid out for 1080 lines and scaled.
-	const float Scale = FMath::Max(Canvas->ClipY / 1080.f * 1.4f, 0.8f); // 0.2.1: text was too small on a laptop
+	// 0.2.1: text was too small on a laptop. 0.3.4: and far too small on the Fold, whose screens pack two to three
+	// times a laptop's pixels into each inch: on a phone the scale is larger, growing with the screen's height but
+	// more slowly than it (the square root), so the tall inner screen's text isn't twice the outer one's, and never
+	// below 1.1.
 	const bool bPhone = FishtankPhone::IsPhone();
+	const float Scale = bPhone ? FMath::Max(1.9f * FMath::Sqrt(Canvas->ClipY / 1080.f), 1.1f) : FMath::Max(Canvas->ClipY / 1080.f * 1.4f, 0.8f);
+	HudScale = Scale;
+	// The small map: its 0.3.3 size, but never more than 30% of the screen's height (the phone's larger scale).
+	MiniMapSize = FMath::Min(230.f * Scale, Canvas->ClipY * 0.3f);
 	LastClipY = Canvas->ClipY;
 	if (const FSeaLayout* Layout = LayoutOf(GetWorld()))
 	{
@@ -252,9 +260,10 @@ void AFishtankHUD::DrawHUD()
 		}
 		else
 		{
-			const float Size = 230.f * Scale;
+			const float Size = MiniMapSize;
 			DrawMap(*Layout, Canvas->ClipX - Size - 20.f * Scale, 20.f * Scale, Size, false);
-			MapBox = FBox2D(FVector2D(Canvas->ClipX - Size - 20.f * Scale, 20.f * Scale), FVector2D(Canvas->ClipX - 20.f * Scale, 20.f * Scale + Size * 1.15f));
+			// The tap box takes in the depth and "Tap: big map" lines under it (up to two lines, DrawMap).
+			MapBox = FBox2D(FVector2D(Canvas->ClipX - Size - 20.f * Scale, 20.f * Scale), FVector2D(Canvas->ClipX - 20.f * Scale, 20.f * Scale + Size * 1.06f + 56.f * Scale));
 		}
 	}
 	// 0.2.7: the frame rate always shows on a phone for now, so a slow phone reads as slow, not as stuck. Top
@@ -264,7 +273,12 @@ void AFishtankHUD::DrawHUD()
 		const FString Fps = FString::Printf(TEXT("%.0f frames a second"), 1.f / SmoothDt);
 		float Fw = 0.f, Fh = 0.f;
 		GetTextSize(Fps, Fw, Fh, GEngine->GetMediumFont(), Scale * 1.2f);
-		const float Fx = bPhone ? (Canvas->ClipX - Fw) * 0.5f : 20.f * Scale;
+		float Fx = bPhone ? (Canvas->ClipX - Fw) * 0.5f : 20.f * Scale;
+		// 0.3.4: with the phone's larger text, kept to the right of the help box (last frame's) if they would touch.
+		if (bPhone && HelpBox.bIsValid && Fx < HelpBox.Max.X + 16.f * Scale)
+		{
+			Fx = static_cast<float>(HelpBox.Max.X) + 16.f * Scale;
+		}
 		DrawText(Fps, Ink, Fx, 20.f * Scale, GEngine->GetMediumFont(), Scale * 1.2f);
 	}
 	// 0.3.0 glass-bottom boat: by it at the surface, the prompt to board; aboard, how to leave and look around.
@@ -288,7 +302,7 @@ void AFishtankHUD::DrawHUD()
 		const TCHAR* ViewLabel = TEXT("View");
 		float Vw = 0.f, Vh = 0.f;
 		GetTextSize(ViewLabel, Vw, Vh, GEngine->GetMediumFont(), Scale * 1.2f);
-		const float MapLeft = Canvas->ClipX - 230.f * Scale - 20.f * Scale; // as the small map is placed above
+		const float MapLeft = Canvas->ClipX - MiniMapSize - 20.f * Scale; // as the small map is placed above
 		const float Vx = MapLeft - 40.f * Scale - Vw, Vy = 20.f * Scale + 14.f * Scale;
 		const float Margin = 14.f * Scale;
 		DrawRect(Panel, Vx - Margin, Vy - Margin * 0.6f, Vw + 2.f * Margin, Vh + 1.2f * Margin);
@@ -409,7 +423,8 @@ float AFishtankHUD::MapTextScale(float Size)
 {
 	// 0.3.3: a little smaller than 0.3.1's (Size / 400), so the eleven names crowd the map less. It goes with the
 	// map's size, so the names cover the same share of the map on any screen, the Fold's included.
-	return FMath::Max(Size / 450.f, 0.9f);
+	// 0.3.4: 15% larger on a phone, whose screen packs more pixels into each inch.
+	return FMath::Max(Size / 450.f, 0.9f) * (FishtankPhone::IsPhone() ? 1.15f : 1.f);
 }
 
 FVector2D AFishtankHUD::LegendSize(float TextScale)
@@ -447,7 +462,9 @@ void AFishtankHUD::DrawMap(const FSeaLayout& Layout, float X, float Y, float Siz
 		return FVector2D(X + (MapArea.Max.X - W.X) / Span.X * Size, Y + (MapArea.Max.Y - W.Y) / Span.Y * Size);
 	};
 	UFont* Font = bLabels ? GEngine->GetMediumFont() : GEngine->GetSmallFont();
-	const float TextScale = bLabels ? MapTextScale(Size) : FMath::Max(Size / 400.f, 0.9f);
+	// 0.3.4: the small map's text (its depth and "Tap: big map") is the size of the rest of the HUD's; it was 0.9,
+	// unreadable on the Fold.
+	const float TextScale = bLabels ? MapTextScale(Size) : HudScale;
 
 	// 0.3.0: what lives where, as it moves: the middle of each school of fish, each shark and each octopus, the boat,
 	// and where you're swimming to. 0.3.3: gathered first, so the place names can keep clear of them.
@@ -491,9 +508,69 @@ void AFishtankHUD::DrawMap(const FSeaLayout& Layout, float X, float Y, float Siz
 		const FVector2D Goal = Traveller->GetTravelTarget();
 		MarkAt(EMapMark::Target, FVector(Goal.X, Goal.Y, 0.0));
 	}
-	// You: where the arrow goes, and its size.
+	// 0.3.4: markers of one kind that pile up (the schools and sharks round the wreck) become one marker with a count
+	// beside it on the big map. Each joins the first group of its kind whose middle is within about two markers
+	// across, then groups that have drifted together join up. The boat and where you're swimming to stay apart.
+	struct FMarkGroup
+	{
+		EMapMark Kind = EMapMark::School;
+		FVector2D Sum = FVector2D::ZeroVector;
+		int32 Count = 0;
+		FVector2D Middle() const { return Sum / static_cast<double>(FMath::Max(Count, 1)); }
+	};
+	TArray<FMarkGroup> Groups;
+	{
+		const double Near = Mark * 2.6f;
+		auto Joins = [](EMapMark Kind) { return Kind != EMapMark::Boat && Kind != EMapMark::Target; };
+		for (const TPair<EMapMark, FVector2D>& M : Marks)
+		{
+			FMarkGroup* Into = nullptr;
+			if (Joins(M.Key))
+			{
+				for (FMarkGroup& G : Groups)
+				{
+					if (G.Kind == M.Key && FVector2D::Distance(G.Middle(), M.Value) < Near)
+					{
+						Into = &G;
+						break;
+					}
+				}
+			}
+			if (!Into)
+			{
+				Into = &Groups.AddDefaulted_GetRef();
+				Into->Kind = M.Key;
+			}
+			Into->Sum += M.Value;
+			++Into->Count;
+		}
+		for (bool bMerged = true; bMerged;)
+		{
+			bMerged = false;
+			for (int32 i = 0; i < Groups.Num() && !bMerged; ++i)
+			{
+				for (int32 j = i + 1; j < Groups.Num(); ++j)
+				{
+					if (Groups[i].Kind == Groups[j].Kind && Joins(Groups[i].Kind) && FVector2D::Distance(Groups[i].Middle(), Groups[j].Middle()) < Near)
+					{
+						Groups[i].Sum += Groups[j].Sum;
+						Groups[i].Count += Groups[j].Count;
+						Groups.RemoveAt(j);
+						bMerged = true;
+						break;
+					}
+				}
+			}
+		}
+	}
+	UFont* CountFont = GEngine->GetSmallFont();
+	const float CountScale = FMath::Max(TextScale * 0.75f, 0.8f);
+	// Where a group's count goes: just above and to the right of its marker.
+	auto CountAt = [Mark](const FMarkGroup& G) { return G.Middle() + FVector2D(Mark * 1.5f, -Mark * 2.4f); };
+
+	// You: where the arrow goes, and its size. 0.3.4: bigger (was 3.5% of the map), so you stand out from the markers.
 	const APawn* Me = PlayerOwner ? PlayerOwner->GetPawn() : nullptr;
-	const float ArrowLen = FMath::Max(Size * 0.035f, 8.f);
+	const float ArrowLen = FMath::Max(Size * (bLabels ? 0.045f : 0.06f), 11.f);
 	const FVector2D MePos = Me ? ToScreen(FVector2D(Me->GetActorLocation().X, Me->GetActorLocation().Y)) : FVector2D::ZeroVector;
 
 	// 0.3.1: the big map's place names, drawn after the markers on a backing. 0.3.3: each is placed where it covers
@@ -517,16 +594,97 @@ void AFishtankHUD::DrawMap(const FSeaLayout& Layout, float X, float Y, float Siz
 		// can only slide along the map's edge.
 		AddLabel(TEXT("Open sea (north)"), FVector2D(X + Size * 0.5f, Y + 22.f * TextScale), true);
 		AddLabel(TEXT("Beach (south)"), FVector2D(X + Size * 0.5f, Y + Size - 22.f * TextScale), true);
+		// 0.3.4: one name per place. Landmarks that share a name and sit in the same area (within a fifth of the map
+		// of each other) are one name at their middle; two of a name in different areas are told apart by which is
+		// west and which east (or north and south) of the other, and three or more are numbered west to east.
+		struct FNamed
+		{
+			FString Text;
+			FVector2D Sum = FVector2D::ZeroVector;
+			int32 Count = 0;
+			FVector2D Middle() const { return Sum / static_cast<double>(FMath::Max(Count, 1)); }
+		};
+		TArray<FNamed> Named;
 		for (const FSeaLandmark& L : Layout.GetLandmarks())
 		{
-			AddLabel(L.Label, ToScreen(L.At), false);
+			const FVector2D At = ToScreen(L.At);
+			FNamed* Same = nullptr;
+			for (FNamed& N : Named)
+			{
+				if (N.Text == L.Label && FVector2D::Distance(N.Middle(), At) < Size * 0.2f)
+				{
+					Same = &N;
+					break;
+				}
+			}
+			if (!Same)
+			{
+				Same = &Named.AddDefaulted_GetRef();
+				Same->Text = L.Label;
+			}
+			Same->Sum += At;
+			++Same->Count;
+		}
+		TArray<bool> Done;
+		Done.Init(false, Named.Num());
+		for (int32 i = 0; i < Named.Num(); ++i)
+		{
+			if (Done[i])
+			{
+				continue;
+			}
+			TArray<int32> Twins;
+			for (int32 j = i; j < Named.Num(); ++j)
+			{
+				if (!Done[j] && Named[j].Text == Named[i].Text)
+				{
+					Twins.Add(j);
+					Done[j] = true;
+				}
+			}
+			if (Twins.Num() == 1)
+			{
+				AddLabel(Named[i].Text, Named[i].Middle(), false);
+				continue;
+			}
+			// West is left on the map and north up (MakeMapPicture).
+			Twins.Sort([&Named](int32 A, int32 B) { return Named[A].Middle().X < Named[B].Middle().X; });
+			const FString& Base = Named[i].Text;
+			const FString Lower = Base.Left(1).ToLower() + Base.Mid(1);
+			if (Twins.Num() == 2)
+			{
+				const FVector2D A = Named[Twins[0]].Middle(), B = Named[Twins[1]].Middle();
+				if (FMath::Abs(A.X - B.X) >= FMath::Abs(A.Y - B.Y))
+				{
+					AddLabel(TEXT("West ") + Lower, A, false);
+					AddLabel(TEXT("East ") + Lower, B, false);
+				}
+				else
+				{
+					const bool bAUp = A.Y < B.Y;
+					AddLabel((bAUp ? TEXT("North ") : TEXT("South ")) + Lower, A, false);
+					AddLabel((bAUp ? TEXT("South ") : TEXT("North ")) + Lower, B, false);
+				}
+			}
+			else
+			{
+				for (int32 k = 0; k < Twins.Num(); ++k)
+				{
+					AddLabel(FString::Printf(TEXT("%s %d"), *Base, k + 1), Named[Twins[k]].Middle(), false);
+				}
+			}
 		}
 		Legend = PlaceLegend(X, Y, Size, Pad, TextScale, Labels);
 		TArray<FBox2D> Avoid;
-		for (const TPair<EMapMark, FVector2D>& M : Marks)
+		for (const FMarkGroup& G : Groups)
 		{
-			const FVector2D Reach = MarkReach(M.Key) * Mark + FVector2D(3.0, 3.0);
-			Avoid.Add(FBox2D(M.Value - Reach, M.Value + Reach));
+			const FVector2D Reach = MarkReach(G.Kind) * Mark + FVector2D(3.0, 3.0);
+			Avoid.Add(FBox2D(G.Middle() - Reach, G.Middle() + Reach));
+			if (G.Count > 1)
+			{
+				const FVector2D C = CountAt(G);
+				Avoid.Add(FBox2D(C - FVector2D(Mark, Mark), C + FVector2D(Mark * 3.f, Mark * 3.f)));
+			}
 		}
 		if (Me)
 		{
@@ -539,28 +697,33 @@ void AFishtankHUD::DrawMap(const FSeaLayout& Layout, float X, float Y, float Siz
 		PlaceLabels(Labels, Avoid, FVector2D(X, Y), FVector2D(X + Size, Y + Size), LabelMargin, Mark * 2.f + LabelMargin);
 	}
 
-	for (const TPair<EMapMark, FVector2D>& M : Marks)
+	for (const FMarkGroup& G : Groups)
 	{
-		DrawMarker(M.Key, M.Value, Mark);
+		// A group's marker a little larger than a lone one, its count on a dark backing (big map only).
+		DrawMarker(G.Kind, G.Middle(), G.Count > 1 ? Mark * 1.2f : Mark);
+		if (G.Count > 1 && bLabels)
+		{
+			const FString Num = FString::Printf(TEXT("%d"), G.Count);
+			float Cw = 0.f, Ch = 0.f;
+			GetTextSize(Num, Cw, Ch, CountFont, CountScale);
+			const FVector2D C = CountAt(G);
+			const float M = 2.f * CountScale;
+			DrawRect(FLinearColor(0.f, 0.02f, 0.04f, 0.8f), C.X - M, C.Y - M * 0.5f, Cw + 2.f * M, Ch + M);
+			DrawText(Num, Ink, C.X, C.Y, CountFont, CountScale);
+		}
 	}
 
 	// You: an arrow pointing the way you face.
+	float DepthW = 0.f, DepthH = 0.f;
 	if (Me && PlayerOwner)
 	{
 		const FVector Loc = Me->GetActorLocation();
-		const FVector2D P = MePos;
 		const float Yaw = FMath::DegreesToRadians(PlayerOwner->GetControlRotation().Yaw);
 		const FVector2D F(-FMath::Cos(Yaw), -FMath::Sin(Yaw)); // screen: up the picture is +Y, left is +X (0.2.7)
-		const FVector2D Side(-F.Y, F.X);
-		const float Len = ArrowLen;
-		const FVector2D Tip = P + F * Len, A = P - F * Len * 0.6f + Side * Len * 0.6f, Bk = P - F * Len * 0.6f - Side * Len * 0.6f;
-		const FLinearColor Arrow(1.f, 0.35f, 0.25f, 1.f);
-		const float T = FMath::Max(Size / 180.f, 2.f);
-		DrawLine(Tip.X, Tip.Y, A.X, A.Y, Arrow, T);
-		DrawLine(A.X, A.Y, Bk.X, Bk.Y, Arrow, T);
-		DrawLine(Bk.X, Bk.Y, Tip.X, Tip.Y, Arrow, T);
+		DrawPlayerArrow(MePos, F, ArrowLen);
 		const FString DepthText = FString::Printf(TEXT("Depth %d m"), FMath::RoundToInt(FMath::Max(0.f, -Loc.Z / 100.f)));
-		DrawText(DepthText, Ink, X, Y + Size + Size * 0.04f, GEngine->GetMediumFont(), TextScale * (bLabels ? 1.f : 1.2f));
+		GetTextSize(DepthText, DepthW, DepthH, GEngine->GetMediumFont(), TextScale);
+		DrawText(DepthText, Ink, X, Y + Size + Size * 0.04f, GEngine->GetMediumFont(), TextScale);
 	}
 
 	if (bLabels)
@@ -586,19 +749,36 @@ void AFishtankHUD::DrawMap(const FSeaLayout& Layout, float X, float Y, float Siz
 			DrawText(L.Text, Ink, L.C.X - L.W * 0.5f, L.C.Y - L.H * 0.5f, Font, TextScale);
 		}
 		// West and east beside the map, outside it (Unreal's axes are left-handed: with north up the picture, the
-		// world's +X is on the left, which is west; see MakeMapPicture).
+		// world's +X is on the left, which is west; see MakeMapPicture). 0.3.4: on the same dark backing and in the
+		// same colour as the place names (they were pale text straight on the sea, and West was hard to read).
 		float Ww = 0.f, Wh = 0.f, Ew = 0.f, Eh = 0.f;
 		GetTextSize(TEXT("West"), Ww, Wh, Font, TextScale);
 		GetTextSize(TEXT("East"), Ew, Eh, Font, TextScale);
-		DrawText(TEXT("West"), Soft, FMath::Max(2.f, X - Pad - Ww - 8.f * TextScale), Y + (Size - Wh) * 0.5f, Font, TextScale);
-		DrawText(TEXT("East"), Soft, FMath::Min(Canvas->ClipX - Ew - 2.f, X + Size + Pad + 8.f * TextScale), Y + (Size - Eh) * 0.5f, Font, TextScale);
+		const float Wx = FMath::Max(2.f + M, X - Pad - Ww - M - 6.f * TextScale);
+		const float Ex = FMath::Min(Canvas->ClipX - Ew - M - 2.f, X + Size + Pad + M + 6.f * TextScale);
+		const float Wy = Y + (Size - Wh) * 0.5f, Ey = Y + (Size - Eh) * 0.5f;
+		DrawRect(Backing, Wx - M, Wy - M * 0.5f, Ww + 2.f * M, Wh + M);
+		DrawText(TEXT("West"), Ink, Wx, Wy, Font, TextScale);
+		DrawRect(Backing, Ex - M, Ey - M * 0.5f, Ew + 2.f * M, Eh + M);
+		DrawText(TEXT("East"), Ink, Ex, Ey, Font, TextScale);
 		DrawLegendAt(Legend, Size, TextScale);
 		const TCHAR* Pick = FishtankPhone::IsPhone() ? TEXT("Tap a spot to swim there") : TEXT("Click a spot to swim there.  Any key stops.");
 		DrawText(Pick, Ink, X, Y - Pad - 34.f * TextScale, GEngine->GetMediumFont(), TextScale);
 	}
 	if (!bLabels)
 	{
-		DrawText(FishtankPhone::IsPhone() ? TEXT("Tap: big map") : TEXT("M  big map"), Soft, X + Size * 0.5f, Y + Size + Size * 0.04f, GEngine->GetMediumFont(), TextScale);
+		// 0.3.4: the HUD's text size (it was 0.9, tiny on the Fold), at the map's right edge, and on a second line
+		// when it would run into the depth.
+		const TCHAR* Big = FishtankPhone::IsPhone() ? TEXT("Tap: big map") : TEXT("M  big map");
+		float Bw = 0.f, Bh = 0.f;
+		GetTextSize(Big, Bw, Bh, GEngine->GetMediumFont(), TextScale);
+		float By = Y + Size + Size * 0.04f;
+		const float Bx = X + Size - Bw;
+		if (DepthW > 0.f && X + DepthW + 12.f * TextScale > Bx)
+		{
+			By += FMath::Max(DepthH, Bh) * 1.1f;
+		}
+		DrawText(Big, Ink, Bx, By, GEngine->GetMediumFont(), TextScale);
 	}
 }
 
@@ -958,13 +1138,46 @@ FBox2D AFishtankHUD::DrawBoatPrompt(const FString& Text, float Scale)
 	return Box;
 }
 
-void AFishtankHUD::DrawRing(const FVector2D& At, float Radius, const FLinearColor& Colour, float Thick)
+void AFishtankHUD::DrawRing(const FVector2D& At, float Radius, const FLinearColor& Colour, float Thick, const FVector2D& SkipAt, float SkipR)
 {
 	constexpr int32 Sides = 24;
 	for (int32 k = 0; k < Sides; ++k)
 	{
 		const float A0 = 2.f * PI * k / Sides, A1 = 2.f * PI * (k + 1) / Sides;
-		DrawLine(At.X + FMath::Cos(A0) * Radius, At.Y + FMath::Sin(A0) * Radius, At.X + FMath::Cos(A1) * Radius, At.Y + FMath::Sin(A1) * Radius, Colour, Thick);
+		const FVector2D P0(At.X + FMath::Cos(A0) * Radius, At.Y + FMath::Sin(A0) * Radius);
+		const FVector2D P1(At.X + FMath::Cos(A1) * Radius, At.Y + FMath::Sin(A1) * Radius);
+		if (SkipR > 0.f && FVector2D::Distance((P0 + P1) * 0.5, SkipAt) < SkipR)
+		{
+			continue;
+		}
+		DrawLine(P0.X, P0.Y, P1.X, P1.Y, Colour, Thick);
+	}
+}
+
+void AFishtankHUD::DrawPlayerArrow(const FVector2D& At, const FVector2D& F, float Len)
+{
+	// 0.3.4: solid and bright with a dark outline (it was a thin hollow triangle, easy to lose among the markers):
+	// an arrowhead with a notch at the back. The canvas fills no triangles, so it is filled with lines fanned out from
+	// the tip to the back edge, close enough together to leave no gaps.
+	const FVector2D Side(-F.Y, F.X);
+	const FVector2D Tip = At + F * Len;
+	const FVector2D A = At - F * (Len * 0.7f) + Side * (Len * 0.75f);
+	const FVector2D Bk = At - F * (Len * 0.7f) - Side * (Len * 0.75f);
+	const FVector2D Notch = At - F * (Len * 0.3f);
+	const FLinearColor Outline(0.04f, 0.02f, 0.02f, 0.95f);
+	const FLinearColor Fill(1.f, 0.45f, 0.18f, 1.f);
+	const float O = FMath::Max(Len * 0.2f, 3.f);
+	DrawLine(Tip.X, Tip.Y, A.X, A.Y, Outline, O);
+	DrawLine(A.X, A.Y, Notch.X, Notch.Y, Outline, O);
+	DrawLine(Notch.X, Notch.Y, Bk.X, Bk.Y, Outline, O);
+	DrawLine(Bk.X, Bk.Y, Tip.X, Tip.Y, Outline, O);
+	const float Back = static_cast<float>(FVector2D::Distance(A, Notch) + FVector2D::Distance(Notch, Bk));
+	const int32 Steps = FMath::Clamp(FMath::CeilToInt(Back / 1.2f), 8, 160);
+	for (int32 k = 0; k <= Steps; ++k)
+	{
+		const float T = static_cast<float>(k) / Steps;
+		const FVector2D End = T < 0.5f ? A + (Notch - A) * (T * 2.f) : Notch + (Bk - Notch) * (T * 2.f - 1.f);
+		DrawLine(Tip.X, Tip.Y, End.X, End.Y, Fill, 2.f);
 	}
 }
 
@@ -994,22 +1207,75 @@ void AFishtankHUD::DrawSteer(float Scale)
 	}
 	const float Len = static_cast<float>((Now - Start).Size()) / FMath::Max(H, 1.f);
 	const float Speed = FMath::Clamp((Len - AFishPawn::SteerDead) / (AFishPawn::SteerFull - AFishPawn::SteerDead), 0.f, 1.f);
-	// The colours are already dimmed, so they look soft whether or not the canvas blends a line's alpha.
-	const FLinearColor RingColour(0.62f, 0.78f, 0.84f, 0.6f);
-	const FLinearColor FarColour(0.22f, 0.32f, 0.38f, 0.3f);
-	const FLinearColor DotColour(0.85f, 0.95f, 1.f, 0.7f);
+	const float RingR = H * 0.035f;
+	const float D = H * 0.014f;
+	// 0.3.4: the ring covered the fish (the finger, or -FTDrag's start, is often right on it). Where the fish is on
+	// the screen and how big (from its length), so the drawing keeps off it: the ring and dot move away from the
+	// fish's middle, together, until they clear it, and the faint full-speed ring and the line leave out what would
+	// cross it.
+	FVector2D FishAt = FVector2D::ZeroVector;
+	float FishR = 0.f;
+	if (PlayerOwner->ProjectWorldLocationToScreen(Fish->GetActorLocation(), FishAt))
+	{
+		FVector Right = FVector::RightVector;
+		if (PlayerOwner->PlayerCameraManager)
+		{
+			Right = FRotationMatrix(PlayerOwner->PlayerCameraManager->GetCameraRotation()).GetUnitAxis(EAxis::Y);
+		}
+		FVector2D Edge = FVector2D::ZeroVector;
+		if (PlayerOwner->ProjectWorldLocationToScreen(Fish->GetActorLocation() + Right * (Fish->GetLength() * 0.65f), Edge))
+		{
+			FishR = static_cast<float>((Edge - FishAt).Size());
+		}
+		FishR = FMath::Clamp(FishR, H * 0.05f, H * 0.4f);
+	}
+	if (FishR > 0.f)
+	{
+		FVector2D Away = (Start + Now) * 0.5 - FishAt;
+		Away = Away.SizeSquared() < 1.0 ? FVector2D(0.0, 1.0) : Away.GetSafeNormal();
+		const float Gap = H * 0.02f;
+		FVector2D Shift = FVector2D::ZeroVector;
+		for (int32 k = 0; k < 100; ++k)
+		{
+			const bool bStartClear = FVector2D::Distance(Start + Shift, FishAt) >= FishR + RingR + Gap;
+			const bool bNowClear = FVector2D::Distance(Now + Shift, FishAt) >= FishR + D * 1.2f + Gap;
+			if (bStartClear && bNowClear)
+			{
+				break;
+			}
+			Shift += Away * (H * 0.01f);
+		}
+		Start += Shift;
+		Now += Shift;
+	}
+	// Faint: pale and thin, so the drawing hints at the drag without hiding the sea (the colours are kept pale as
+	// well as see-through, as the canvas may not blend a line's alpha).
+	const FLinearColor RingColour(0.8f, 0.9f, 0.95f, 0.35f);
+	const FLinearColor FarColour(0.75f, 0.85f, 0.9f, 0.15f);
+	const FLinearColor DotColour(0.9f, 0.97f, 1.f, 0.45f);
 	// A soft ring where the finger went down, and a faint one as far out as full speed.
-	DrawRing(Start, H * 0.035f, RingColour, FMath::Max(2.f * Scale, 1.5f));
-	DrawRing(Start, H * AFishPawn::SteerFull, FarColour, FMath::Max(1.2f * Scale, 1.f));
-	// A line out to the finger, brighter the faster you swim, and a dot under it.
+	DrawRing(Start, RingR, RingColour, FMath::Max(1.5f * Scale, 1.f), FishAt, FishR);
+	DrawRing(Start, H * AFishPawn::SteerFull, FarColour, FMath::Max(1.f * Scale, 1.f), FishAt, FishR);
+	// A line out to the finger, brighter the faster you swim, in short pieces, leaving out any over the fish; and a
+	// dot under it.
 	if (Speed > 0.f)
 	{
-		DrawLine(Start.X, Start.Y, Now.X, Now.Y, FLinearColor(0.35f, 0.45f, 0.5f, 0.4f) * (0.6f + 0.4f * Speed), FMath::Max(2.f * Scale, 1.5f));
+		const FLinearColor LineColour = FLinearColor(0.75f, 0.85f, 0.9f, 0.3f) * (0.6f + 0.4f * Speed);
+		constexpr int32 Pieces = 8;
+		for (int32 k = 0; k < Pieces; ++k)
+		{
+			const FVector2D P0 = Start + (Now - Start) * (static_cast<float>(k) / Pieces);
+			const FVector2D P1 = Start + (Now - Start) * (static_cast<float>(k + 1) / Pieces);
+			if (FishR > 0.f && FVector2D::Distance((P0 + P1) * 0.5, FishAt) < FishR)
+			{
+				continue;
+			}
+			DrawLine(P0.X, P0.Y, P1.X, P1.Y, LineColour, FMath::Max(1.5f * Scale, 1.f));
+		}
 	}
-	const float D = H * 0.014f;
 	DrawRect(DotColour, Now.X - D, Now.Y - D * 0.6f, 2.f * D, 1.2f * D);
 	DrawRect(DotColour, Now.X - D * 0.6f, Now.Y - D, 1.2f * D, 2.f * D);
-	DrawRing(Now, D * 1.05f, RingColour, FMath::Max(1.5f * Scale, 1.f));
+	DrawRing(Now, D * 1.05f, RingColour, FMath::Max(1.2f * Scale, 1.f));
 }
 
 void AFishtankHUD::DrawFirstHint(float Scale)

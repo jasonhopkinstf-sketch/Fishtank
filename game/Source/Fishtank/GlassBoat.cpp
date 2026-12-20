@@ -8,12 +8,15 @@
 #include "SeaLayout.h"
 #include "SeaMesh.h"
 #include "SeaMeshAsset.h"
+#include "Templates/Function.h"
 
 namespace
 {
 	// Paint, carried in the vertex colours (M_SeaBoat paints with them).
 	const FLinearColor TopsideBlue(0.08f, 0.25f, 0.55f);
 	const FLinearColor HullWhite(0.85f, 0.86f, 0.82f);
+	// 0.3.4: a dark navy stripe along the waterline (a boot-top), between the white and the red bottom.
+	const FLinearColor BootTop(0.03f, 0.06f, 0.16f);
 	// 0.3.3: a bright painted coral-red (was a dark 0.45, 0.1, 0.08): from below the hull read as a dark slab.
 	const FLinearColor Antifoul(0.85f, 0.24f, 0.18f);
 	const FLinearColor Wood(0.42f, 0.28f, 0.16f);
@@ -25,10 +28,18 @@ namespace
 	const float DeckW[] = { 120.f, 130.f, 130.f, 95.f, 0.f };
 	const float KeelX[] = { -310.f, -150.f, 100.f, 230.f, 320.f };
 	const float KeelW[] = { 90.f, 100.f, 100.f, 65.f, 0.f };
+	// 0.3.4: sheer, how much the gunwale rises above DeckZ at each point (higher at the bow).
+	const float Sheer[] = { 6.f, 0.f, 0.f, 12.f, 28.f };
 	constexpr int32 PlanPoints = 5;
 	const float DeckZ = 60.f;     // the gunwale, above the water
 	const float BottomZ = -90.f;  // the bottom of the hull, under the water
 	const float FloorZ = -84.f;   // the floor inside
+	// 0.3.4: how far the bottom rises towards the bow (rocker), from nothing at the window's front edge to this at the
+	// stem, so from below and from the side the hull has a boat's line rather than a box's.
+	const float BowRise = 50.f;
+	// 0.3.4: two bilge keels under the bottom, either side of the window (cm, boat's own Y; how deep below the bottom).
+	const float BilgeKeelY = 80.f;
+	const float BilgeKeelDepth = 14.f;
 	const FVector2f Middle(10.f, 0.f);
 	// The glass window in the floor (cm, boat's own X and Y).
 	const FVector2f WindowMin(-180.f, -60.f);
@@ -55,13 +66,16 @@ namespace
 		}
 	}
 
-	/** A flat, convex shape at height Z (corners in order round it), facing Out (up or down). */
-	void Flat(FSeaMesh& M, const TArray<FVector2f>& Corners, float Z, const FVector3f& Out, const FLinearColor& Colour)
+	/**
+	 * A flat, convex shape at height Z (corners in order round it), facing Out (up or down). 0.3.4: Lift(X) is added to
+	 * each corner's height, for the bottom and floor rising towards the bow.
+	 */
+	void Flat(FSeaMesh& M, const TArray<FVector2f>& Corners, float Z, const FVector3f& Out, const FLinearColor& Colour, TFunctionRef<float(float)> Lift = [](float) { return 0.f; })
 	{
 		TArray<int32> Ids;
 		for (const FVector2f& C : Corners)
 		{
-			Ids.Add(M.Add(FVector3f(C.X, C.Y, Z), FVector2f::ZeroVector, Colour));
+			Ids.Add(M.Add(FVector3f(C.X, C.Y, Z + Lift(C.X)), FVector2f::ZeroVector, Colour));
 		}
 		for (int32 k = 1; k + 1 < Ids.Num(); ++k)
 		{
@@ -92,18 +106,38 @@ namespace
 		Face(M, P[1], P[2], P[6], P[5], FVector3f(1.f, 0.f, 0.f), Colour);
 	}
 
-	/** The hull's outline at height Z, round from the stern up the right side to the bow and back down the left. */
-	TArray<FVector3f> Outline(float Z, float Shrink)
+	/** 0.3.4: the bottom's height at X along the boat: flat under the window and aft, rising towards the bow. */
+	float BottomAt(float X)
 	{
-		const float T = (DeckZ - Z) / (DeckZ - BottomZ); // 0 at the deck, 1 at the bottom
+		const float t = FMath::Clamp((X - 150.f) / (KeelX[PlanPoints - 1] - 150.f), 0.f, 1.f);
+		return BottomZ + BowRise * FMath::Pow(t * t * (3.f - 2.f * t), 1.5f);
+	}
+
+	/** 0.3.4: how far down the side from the gunwale (0) to the bottom (1) height Z is at plan point i. */
+	float DownAt(int32 i, float Z)
+	{
+		const float Top = DeckZ + Sheer[i], Bottom = BottomAt(KeelX[i]);
+		return FMath::Clamp((Top - Z) / FMath::Max(Top - Bottom, 1.f), 0.f, 1.f);
+	}
+
+	/**
+	 * The hull's outline A of the way from height ZTop down to ZBottom, round from the stern up the right side to the
+	 * bow and back down the left. 0.3.4: heights are taken at each plan point (a Z above the gunwale gives the gunwale,
+	 * which rises to the bow; below the bottom, the bottom, which rises too), so a ring between two heights follows the
+	 * sheer and the rocker; the sides stay full most of the way down, then turn in under a rounded bilge.
+	 */
+	TArray<FVector3f> OutlineBetween(float ZTop, float ZBottom, float A, float Shrink)
+	{
 		TArray<FVector3f> Ring;
 		for (int32 i = 0; i < PlanPoints; ++i)
 		{
-			Ring.Add(FVector3f(FMath::Lerp(DeckX[i], KeelX[i], T), FMath::Lerp(DeckW[i], KeelW[i], T), Z));
+			const float T = FMath::Lerp(DownAt(i, ZTop), DownAt(i, ZBottom), A); // 0 at the gunwale, 1 at the bottom
+			const float Top = DeckZ + Sheer[i], Bottom = BottomAt(KeelX[i]);
+			Ring.Add(FVector3f(FMath::Lerp(DeckX[i], KeelX[i], T), FMath::Lerp(DeckW[i], KeelW[i], T * T), FMath::Lerp(Top, Bottom, T)));
 		}
 		for (int32 i = PlanPoints - 2; i >= 0; --i)
 		{
-			Ring.Add(FVector3f(Ring[i].X, -Ring[i].Y, Z));
+			Ring.Add(FVector3f(Ring[i].X, -Ring[i].Y, Ring[i].Z));
 		}
 		// The inside of the hull: the same shape drawn in a little towards the middle.
 		for (FVector3f& P : Ring)
@@ -112,6 +146,12 @@ namespace
 			P.Y = Middle.Y + (P.Y - Middle.Y) * Shrink;
 		}
 		return Ring;
+	}
+
+	/** The hull's outline at height Z (see OutlineBetween). */
+	TArray<FVector3f> Outline(float Z, float Shrink)
+	{
+		return OutlineBetween(Z, Z, 0.f, Shrink);
 	}
 
 	/** Half the bottom's width at X along the boat. */
@@ -135,31 +175,52 @@ namespace
 		// The hull's sides, in bands of paint from the gunwale down: blue topsides, white, then dark red below the
 		// waterline. Each band is drawn twice, outside and (in wood) inside, so it shows from in the boat even with
 		// a one-sided material.
+		// 0.3.4: a navy boot-top stripe at the waterline, and each band cut into steps, so the bilge turns in round.
+		// Above (Up) and Below (Down) mean the gunwale and the bottom, which rise towards the bow.
+		const float Up = 1000.f, Down = -1000.f;
 		struct FBand
 		{
 			float Top, Bottom;
 			FLinearColor Colour;
+			int32 Steps;
 		};
-		const FBand Bands[] = { { DeckZ, 20.f, TopsideBlue }, { 20.f, -10.f, HullWhite }, { -10.f, BottomZ, Antifoul } };
+		const FBand Bands[] = { { Up, 20.f, TopsideBlue, 1 }, { 20.f, 2.f, HullWhite, 1 }, { 2.f, -12.f, BootTop, 1 }, { -12.f, Down, Antifoul, 4 } };
 		for (const FBand& Band : Bands)
 		{
 			for (int32 Side = 0; Side < 2; ++Side)
 			{
 				const float Shrink = Side == 0 ? 1.f : 0.96f;
-				const TArray<FVector3f> Up = Outline(Band.Top, Shrink), Down = Outline(Band.Bottom, Shrink);
-				for (int32 i = 0; i < Up.Num(); ++i)
+				// The band's rings, by how far down each plan point they are, so the steps follow the sheer and rocker
+				// and the bilge turns in round.
+				TArray<TArray<FVector3f>> Rings;
+				for (int32 k = 0; k <= Band.Steps; ++k)
 				{
-					const int32 j = (i + 1) % Up.Num();
-					const FVector3f Mid = (Up[i] + Up[j]) * 0.5f;
-					FVector3f Out(Mid.X - Middle.X, Mid.Y - Middle.Y, 0.f);
-					Out = Side == 0 ? Out : -Out;
-					Face(M, Up[i], Up[j], Down[j], Down[i], Out, Side == 0 ? Band.Colour : Wood);
+					Rings.Add(OutlineBetween(Band.Top, Band.Bottom, static_cast<float>(k) / Band.Steps, Shrink));
+				}
+				for (int32 k = 0; k < Band.Steps; ++k)
+				{
+					const TArray<FVector3f>& Above = Rings[k];
+					const TArray<FVector3f>& Below = Rings[k + 1];
+					for (int32 i = 0; i < Above.Num(); ++i)
+					{
+						const int32 j = (i + 1) % Above.Num();
+						const FVector3f Mid = (Above[i] + Above[j]) * 0.5f;
+						FVector3f Out(Mid.X - Middle.X, Mid.Y - Middle.Y, 0.f);
+						Out = Side == 0 ? Out : -Out;
+						Face(M, Above[i], Above[j], Below[j], Below[i], Out, Side == 0 ? Band.Colour : Wood);
+					}
 				}
 			}
 		}
+		// 0.3.4: two bilge keels along the bottom, either side of the window, so from below it reads as a boat's bottom.
+		for (const float S : { 1.f, -1.f })
+		{
+			const float Y0 = S * BilgeKeelY - 3.f, Y1 = S * BilgeKeelY + 3.f;
+			Box(M, FVector3f(-260.f, FMath::Min(Y0, Y1), BottomZ - BilgeKeelDepth), FVector3f(120.f, FMath::Max(Y0, Y1), BottomZ + 1.f), FLinearColor(Antifoul.R * 0.7f, Antifoul.G * 0.7f, Antifoul.B * 0.7f));
+		}
 		// The gunwale: the top edge between the outside and the inside.
 		{
-			const TArray<FVector3f> Outer = Outline(DeckZ, 1.f), Inner = Outline(DeckZ, 0.96f);
+			const TArray<FVector3f> Outer = Outline(Up, 1.f), Inner = Outline(Up, 0.96f);
 			for (int32 i = 0; i < Outer.Num(); ++i)
 			{
 				const int32 j = (i + 1) % Outer.Num();
@@ -182,10 +243,12 @@ namespace
 				Pieces.Add(TArray<FVector2f>{ FVector2f(X0, WindowMax.Y * S), FVector2f(X1, WindowMax.Y * S), FVector2f(X1, W1 * S), FVector2f(X0, W0 * S) });
 			}
 		}
+		// 0.3.4: the bottom and the floor over it rise towards the bow with the rocker.
+		auto Rise = [](float X) { return BottomAt(X) - BottomZ; };
 		for (const TArray<FVector2f>& Piece : Pieces)
 		{
-			Flat(M, Piece, BottomZ, FVector3f(0.f, 0.f, -1.f), Antifoul);
-			Flat(M, Piece, FloorZ, FVector3f(0.f, 0.f, 1.f), Wood);
+			Flat(M, Piece, BottomZ, FVector3f(0.f, 0.f, -1.f), Antifoul, Rise);
+			Flat(M, Piece, FloorZ, FVector3f(0.f, 0.f, 1.f), Wood, Rise);
 		}
 		// The window's frame: its four edges, between the bottom and the floor, facing into the window.
 		{

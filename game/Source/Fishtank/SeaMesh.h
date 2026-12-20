@@ -98,7 +98,11 @@ namespace SeaShapes
 	/** A wreck of a wooden coastal scow, broken across, about Length long, upright: the caller lays it on its side. */
 	FISHTANK_API FSeaMesh Wreck(float Length, int32 Seed);
 
-	enum class ECoral : uint8 { Branch, Table, Brain, Fan, Anemone, Tube, Sponge, Weed };
+	/**
+	 * 0.3.4: Staghorn (long slanting rods with pale tips), Plate (stepped plates with an upturned lip), Finger (soft
+	 * finger coral, sways) and Whip (sea whips, sway) join the earlier kinds.
+	 */
+	enum class ECoral : uint8 { Branch, Table, Brain, Fan, Anemone, Tube, Sponge, Weed, Staghorn, Plate, Finger, Whip };
 	/** One coral, sponge, anemone or clump of weed, Size across, standing on the origin, painted Colour. */
 	FISHTANK_API FSeaMesh Coral(ECoral Kind, float Size, const FLinearColor& Colour, int32 Seed);
 	/** A kina (sea urchin): a dark spiny ball. */

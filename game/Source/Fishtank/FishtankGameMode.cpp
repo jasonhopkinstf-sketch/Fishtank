@@ -49,8 +49,10 @@ namespace
 	constexpr float PhoneFogLift = 1.25f;
 	// 0.3.3: a little thicker (was 0.5 and 0.75), because the water now starts FogClear metres from the camera: about
 	// the same is seen far off (90% faded at 45 m, as before), but what is near keeps its own colours.
-	constexpr float ShallowFog = 0.58f;
-	constexpr float DeepFog = 0.85f;
+	// 0.3.4: a little clearer again (was 0.58 and 0.85): the far reef faded into a flat band. About 90% faded at 52 m
+	// rather than 45 m, so the reef's skyline (its new tall bommies) shows from the start and the lagoon.
+	constexpr float ShallowFog = 0.5f;
+	constexpr float DeepFog = 0.78f;
 	/**
 	 * 0.3.3: the strong blue cast. The water's fog started at the camera, so even coral and fish 3 to 5 m away were a
 	 * fifth water colour, and the light from the water all round (the sky light, seeing the deep-blue dome, and the
@@ -251,20 +253,52 @@ void AFishtankGameMode::StartPlay()
 	//   shadows one step down: Lumen was the biggest single cost in 0.2.1's tests (18 to 33 frames a second with it
 	//   off), likely 5 to 8 ms here. The phone itself draws with Unreal's mobile renderer, which has no Lumen, so this
 	//   is also closer to what the phone shows.
+	// 0.3.4, after the 0.3.3 test on Ernest (start view: 39.5 frames a second at level 2, 38.4 at level 1, 46.7 at level
+	// 0, 17.6 at 100% resolution; on battery, so a guide only). Level 1 saved nothing because it only dropped the light
+	// shafts and 5% of the resolution; level 0 helped because Lumen was off. And the jump from 80% to 100% resolution
+	// cost far more than the 56% more pixels: 25 ms to 57 ms a frame. What grows faster than the pixel count is the
+	// virtual shadow maps. They pick each page's detail from how big a screen pixel is, so more pixels ask for the next,
+	// finer level (four times the pages) over much of the view, and each pixel's soft-shadow search then reads more,
+	// smaller pages (the wide sun makes that search wide). So, per level (savings are estimates, to be measured with
+	// Tools\perf-check.ps1):
+	// - Shadow detail one step coarser at level 2 (r.Shadow.Virtual.ResolutionLodBiasDirectional -0.5; Unreal's is -1.5),
+	//   two at level 1, two and a half at level 0: about a quarter of the pages per step, and the shadows are softer,
+	//   which under water they should be. The soft-shadow search uses 4 rays of 2 samples at level 2 (Unreal's top is 8
+	//   of 4), 2 of 2 below. Expected 1.5 to 3 ms at level 2, and it removes most of the cliff at full resolution.
+	// - Lumen's reflections off at every level (r.Lumen.Reflections.Allow 0): everything under the water is rough, so
+	//   they showed almost nothing beyond what the sky light gives. About 0.5 to 1.5 ms.
+	// - The light shafts' grid a little coarser at level 2 (12 pixels and 96 slices, Unreal's 8 and 128): 60% fewer
+	//   cells, each lighting the water through the caustics and the shadow maps. About 0.5 to 1 ms. They are soft
+	//   shafts, so the coarser grid doesn't show.
+	// - Level 1, the middle step: as level 2 without the light shafts, with Lumen tracing only its coarse global distance
+	//   field (r.Lumen.TraceMeshSDFs 0) and without its short-range ambient occlusion, at 75%: 3 to 5 ms under level 2.
+	// - Level 0 (phone): as before, Lumen's bounced light off too, 70%.
+	// - Sharpness: Unreal's temporal upscaler takes the picture up to the screen, and the tonemapper sharpens it a
+	//   little more the lower the resolution (r.Tonemapper.Sharpen; about 0.1 ms).
+	// Expected: level 2 from about 39.5 to 45 to 48 on the start view, level 1 about 50, level 0 about 52.
 	const int32 QualityLevel = FishtankQuality::Level();
 	const TCHAR* const Two = TEXT("2");
 	const TCHAR* const One = TEXT("1");
+	const bool bTop = QualityLevel >= 2;
 	const TCHAR* Quality[][2] = {
 		{ TEXT("sg.ShadowQuality"), QualityLevel >= 1 ? Two : One },
 		{ TEXT("sg.GlobalIlluminationQuality"), QualityLevel >= 1 ? Two : One },
 		{ TEXT("sg.ReflectionQuality"), QualityLevel >= 1 ? Two : One },
 		// 0.2.7: a phone draws fewer pixels, scaled up (it was 75%; 0.3.3 levels as above).
-		{ TEXT("r.ScreenPercentage"), QualityLevel >= 2 ? TEXT("80") : (QualityLevel == 1 ? TEXT("75") : TEXT("70")) },
+		{ TEXT("r.ScreenPercentage"), bTop ? TEXT("80") : (QualityLevel == 1 ? TEXT("75") : TEXT("70")) },
 		{ TEXT("r.Lumen.ScreenProbeGather.DownsampleFactor"), TEXT("32") },
 		// 0.3.0: the light shafts come from the volumetric fog; below level 2 there is none (SpawnWater), and this
-		// coarser grid is kept for tests that turn it on.
-		{ TEXT("r.VolumetricFog.GridPixelSize"), QualityLevel >= 2 ? nullptr : TEXT("16") },
-		{ TEXT("r.VolumetricFog.GridSizeZ"), QualityLevel >= 2 ? nullptr : TEXT("64") },
+		// coarser grid is kept for tests that turn it on. 0.3.4: a little coarser at level 2 too.
+		{ TEXT("r.VolumetricFog.GridPixelSize"), bTop ? TEXT("12") : TEXT("16") },
+		{ TEXT("r.VolumetricFog.GridSizeZ"), bTop ? TEXT("96") : TEXT("64") },
+		// 0.3.4 (see above).
+		{ TEXT("r.Shadow.Virtual.ResolutionLodBiasDirectional"), bTop ? TEXT("-0.5") : (QualityLevel == 1 ? TEXT("0.5") : TEXT("1.0")) },
+		{ TEXT("r.Shadow.Virtual.SMRT.RayCountDirectional"), bTop ? TEXT("4") : Two },
+		{ TEXT("r.Shadow.Virtual.SMRT.SamplesPerRayDirectional"), Two },
+		{ TEXT("r.Lumen.Reflections.Allow"), TEXT("0") },
+		{ TEXT("r.Lumen.TraceMeshSDFs"), bTop ? nullptr : TEXT("0") },
+		{ TEXT("r.Lumen.ScreenProbeGather.ShortRangeAO"), bTop ? nullptr : TEXT("0") },
+		{ TEXT("r.Tonemapper.Sharpen"), bTop ? TEXT("0.6") : (QualityLevel == 1 ? TEXT("0.8") : TEXT("1.0")) },
 	};
 	UE_LOG(LogFishtank, Display, TEXT("Quality level %d"), QualityLevel);
 	for (const auto& Q : Quality)
@@ -440,6 +474,10 @@ void AFishtankGameMode::SpawnWater()
 		// and on the bumpy floor that cone finds the floor itself. 1 degree (0.5 is the real sun). 0.3.3: 2.5
 		// degrees, for soft underwater shadows again: the seabed has cast no shadow since 0.2.4 (see SunAngle).
 		L->LightSourceAngle = SunAngle;
+		// 0.3.4: shadows a fifth lighter than full (Unreal 5's "Shadow Amount", set by name, with a warning in the log if
+		// this engine has no such setting): under water, light scattered in the water fills every shadow, and the hard
+		// dark shadows on the sand (seen through the boat's glass) read as holes.
+		SetFloatByName(L, TEXT("ShadowAmount"), 0.8f);
 		// Two directional lights compete for forward shading (Unreal warns on screen); the sun takes priority over
 		// the fill. Set by name, so this compiles whether or not the property is public in this engine version.
 		if (FIntProperty* Prio = FindFProperty<FIntProperty>(L->GetClass(), TEXT("ForwardShadingPriority")))
@@ -529,7 +567,8 @@ void AFishtankGameMode::SpawnWater()
 		// does (Unreal 5.1 and later; by name, with a warning in the log if this engine has no such setting).
 		SetFloatByName(F, TEXT("VolumetricFogStartDistance"), FogClear * 0.6f);
 		SetFloatByName(F, TEXT("VolumetricFogNearFadeInDistance"), FogClear);
-		F->SetVolumetricFogExtinctionScale(0.8f * Density);
+		// 0.3.4: 0.7 (was 0.8), with the thinner height fog above.
+		F->SetVolumetricFogExtinctionScale(0.7f * Density);
 		// The shafts reach further on a PC; a phone works out a shorter stretch of water.
 		F->SetVolumetricFogDistance(bNoShafts ? 3500.f : 8000.f);
 		F->SetVisibility(!IsOff(TEXT("fog")));
@@ -578,7 +617,8 @@ void AFishtankGameMode::SpawnWater()
 	P.bOverride_WhiteTemp = true;
 	P.WhiteTemp = 7200.f;
 	P.bOverride_SceneFringeIntensity = true;
-	P.SceneFringeIntensity = 0.6f;
+	// 0.3.4: 0.2 (was 0.6): the colour fringe blurred every edge towards the corners, part of the soft look.
+	P.SceneFringeIntensity = 0.2f;
 	// 0.3.3: Unreal's default 1 (was 1.5): Lumen lights its scene of surfaces at a coarser grain; its bounced light under
 	// the water is soft anyway. Expected saving about 0.3 to 1 ms.
 	P.bOverride_LumenSceneLightingQuality = true;
@@ -769,6 +809,9 @@ void AFishtankGameMode::WriteSettingsNote() const
 		TEXT("r.VolumetricFog.LightFunction"), TEXT("r.SkyLight.RealTimeReflectionCapture.TimeSlice"), TEXT("r.Lumen.ScreenProbeGather"),
 		TEXT("r.Lumen.TranslucencyVolume.Enable"), TEXT("r.Lumen.ScreenProbeGather.DownsampleFactor"),
 		TEXT("r.Shadow.Virtual.SMRT.ExtrapolateMaxSlopeDirectional"), TEXT("r.Shadow.Virtual.SMRT.RayCountDirectional"),
+		// 0.3.4: the frame-rate settings by quality level ("(none)" means this engine has no such setting).
+		TEXT("r.Shadow.Virtual.ResolutionLodBiasDirectional"), TEXT("r.Shadow.Virtual.SMRT.SamplesPerRayDirectional"),
+		TEXT("r.Lumen.Reflections.Allow"), TEXT("r.Lumen.ScreenProbeGather.ShortRangeAO"), TEXT("r.Tonemapper.Sharpen"),
 	};
 	FString Note = FString::Printf(TEXT("quality=%d\n"), FishtankQuality::Level());
 	Note += FString::Printf(TEXT("build=%s editor=%d rhi=%s featurelevel=%d off=%s\n"),

@@ -386,26 +386,38 @@ namespace HeroFishShapes
 		// the tail, a "spike" in the 0.3.2 test shots. Now the upper and lower lobes curl a little to one side, more
 		// toward the edge (the middle rays stay in line), as a real tail fan does, so edge-on it reads as a narrow
 		// curved fan. Side-on the outline is the same.
+		// 0.3.4: 70% of the 0.3.3 reach (TailReach). The 0.3.3 fan stood more than twice the body's height and reached
+		// a third of the body's length behind it; the camera now sits close behind the fish, so the tail, nearer the
+		// lens than the body, grew bigger still, and its lower lobe, nearly see-through and seen from above and
+		// behind, showed only as its thin blue edge: the long "streak" from the tail down to the sand in the 0.3.3
+		// shots. Smaller, less cupped and more solid (M_HeroFishFin), it reads as a fin from every side.
+		constexpr float TailReach = 0.7f;
 		const float TailX = XOf(1.f);
 		const float TailMid = MidOf(1.f, K, H);
 		const float RootH = 0.5f * H * Fullness(1.f, K) * 0.9f;
-		const float Cup = 0.06f * L * K.TailFin;
+		const float TailLen = L * K.TailFin * TailReach;
+		const float Cup = 0.035f * TailLen;
 		FinSheet(M, FinTail, S, L, 30, 10,
 			[&](float A) { return FVector3f(TailX + 0.03f * L, 0.f, TailMid + FMath::Lerp(-RootH, RootH, A)); },
 			[&](float A) {
-				const float Z = TailMid + FMath::Lerp(-0.33f, 0.33f, A) * L * K.TailFin;
-				const float Fork = K.Fork * L * FMath::Cos(A * 2.f * PI);
+				// Never shorter than the root, so the fan always opens out from it.
+				const float Half = FMath::Max(0.33f * TailLen, RootH * 1.2f);
+				const float Z = TailMid + FMath::Lerp(-Half, Half, A);
+				const float Fork = K.Fork * L * TailReach * FMath::Cos(A * 2.f * PI);
 				const float Lobe = (2.f * A - 1.f) * (2.f * A - 1.f);
-				return FVector3f(TailX - 0.3f * L * K.TailFin - Fork, Cup * Lobe, Z);
+				return FVector3f(TailX - 0.3f * TailLen - Fork, Cup * Lobe, Z);
 			});
 
 		// Dorsal: along the back, tall in front, sweeping back; its root sunk into the keel.
+		// 0.3.4: 75% of the 0.3.3 height (DorsalReach), and swept back a little less: it stood tall and pale over the
+		// slim player fish.
+		constexpr float DorsalReach = 0.75f;
 		FinSheet(M, FinDorsal, S, L, 36, 10,
 			[&](float A) { const float T = FMath::Lerp(K.DorsalStart, K.DorsalEnd, A); return FVector3f(XOf(T), 0.f, TopOf(T) - Sink); },
 			[&](float A) {
 				const float T = FMath::Lerp(K.DorsalStart, K.DorsalEnd, A);
-				const float Hgt = 0.26f * L * K.Dorsal * FMath::Pow(FMath::Sin(FMath::Clamp(A * 1.1f, 0.f, 1.f) * PI * 0.9f + 0.15f), 0.7f);
-				return FVector3f(XOf(T) - 0.14f * L * K.Dorsal, 0.f, TopOf(T) + Hgt);
+				const float Hgt = 0.26f * DorsalReach * L * K.Dorsal * FMath::Pow(FMath::Sin(FMath::Clamp(A * 1.1f, 0.f, 1.f) * PI * 0.9f + 0.15f), 0.7f);
+				return FVector3f(XOf(T) - 0.12f * L * K.Dorsal, 0.f, TopOf(T) + Hgt);
 			});
 
 		// Anal: under the rear half, its root sunk into the belly keel.
