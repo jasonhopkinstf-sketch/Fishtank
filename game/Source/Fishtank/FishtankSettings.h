@@ -69,7 +69,7 @@ public:
 
 	/**
 	 * 0.3.3: how much work the renderer does (FishtankQuality::Level): 2 full (light shafts, Lumen's bounced light,
-	 * 85% resolution), 1 lighter (no light shafts, 75%), 0 lightest (no light shafts or Lumen bounce, softer shadows,
+	 * 80% resolution), 1 lighter (no light shafts, 75%), 0 lightest (no light shafts or Lumen bounce, softer shadows,
 	 * 70%). -1 picks: 0 on a phone (and with -FTPhone), 2 otherwise. -FTQuality=N overrides it for a run.
 	 */
 	UPROPERTY(Config, EditAnywhere, Category = "Look")

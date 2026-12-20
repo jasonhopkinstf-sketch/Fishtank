@@ -238,9 +238,9 @@ void AFishtankGameMode::StartPlay()
 	// 0.3.3: by quality level (FishtankQuality::Level: 2 on a PC, 0 on a phone and with -FTPhone; -FTQuality=N).
 	// 0.3.2 measured 32.5 frames a second on the PC start view (goal 45) and 38.1 with -FTPhone (goal 55). Expected
 	// savings, to be measured with Tools\perf-check.ps1 (each is a guess until then):
-	// - Level 2, 85% of the screen's resolution, scaled up by Unreal's temporal upscaler (was 100%): about 28% fewer
-	//   pixels for Lumen's screen probes, lighting, shadow projection, fog and the base pass, roughly 3 to 5 ms if
-	//   those dominate. Lumen's screen probes one per 32 pixels (Unreal's High may already do this; if it was 16, about
+	// - Level 2, 80% of the screen's resolution, scaled up by Unreal's temporal upscaler (was 100%): about 36% fewer
+	//   pixels for Lumen's screen probes, lighting, shadow projection, fog and the base pass, roughly 4 to 6 ms if
+	//   those dominate (0.2.1's test found little from lower resolution, but then something else held it back). Lumen's screen probes one per 32 pixels (Unreal's High may already do this; if it was 16, about
 	//   1 ms more).
 	// - Level 1, as 2 at 75% and without the volumetric fog (the light shafts): 1 to 3 ms more.
 	// - Level 0 (phone), 70%, no volumetric fog, and Lumen's bounced light and reflections off (global illumination and
@@ -256,7 +256,7 @@ void AFishtankGameMode::StartPlay()
 		{ TEXT("sg.GlobalIlluminationQuality"), QualityLevel >= 1 ? Two : One },
 		{ TEXT("sg.ReflectionQuality"), QualityLevel >= 1 ? Two : One },
 		// 0.2.7: a phone draws fewer pixels, scaled up (it was 75%; 0.3.3 levels as above).
-		{ TEXT("r.ScreenPercentage"), QualityLevel >= 2 ? TEXT("85") : (QualityLevel == 1 ? TEXT("75") : TEXT("70")) },
+		{ TEXT("r.ScreenPercentage"), QualityLevel >= 2 ? TEXT("80") : (QualityLevel == 1 ? TEXT("75") : TEXT("70")) },
 		{ TEXT("r.Lumen.ScreenProbeGather.DownsampleFactor"), TEXT("32") },
 		// 0.3.0: the light shafts come from the volumetric fog; below level 2 there is none (SpawnWater), and this
 		// coarser grid is kept for tests that turn it on.
