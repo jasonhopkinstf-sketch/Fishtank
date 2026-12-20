@@ -46,6 +46,25 @@ void FSeaMesh::ComputeNormals()
 	}
 }
 
+void FSeaMesh::SmoothNormals(int32 Passes)
+{
+	for (int32 Pass = 0; Pass < Passes; ++Pass)
+	{
+		TArray<FVector3f> Sum = N;
+		for (int32 k = 0; k + 2 < I.Num(); k += 3)
+		{
+			const int32 A = I[k], B = I[k + 1], Cc = I[k + 2];
+			Sum[A] += N[B] + N[Cc];
+			Sum[B] += N[A] + N[Cc];
+			Sum[Cc] += N[A] + N[B];
+		}
+		for (int32 v = 0; v < P.Num(); ++v)
+		{
+			N[v] = Sum[v].GetSafeNormal(UE_SMALL_NUMBER, N[v]);
+		}
+	}
+}
+
 void FSeaMesh::Append(const FSeaMesh& Other)
 {
 	const int32 Base = P.Num();
@@ -263,28 +282,49 @@ namespace SeaShapes
 {
 	using namespace SeaNoise;
 
-	FSeaMesh Rock(const FVector3f& Radii, int32 Seed, float Roughness, int32 Detail)
+	FVector3f RockPoint(const FVector3f& Radii, int32 Seed, float Roughness, int32 Detail, const FVector3f& Dir, float Undercut)
 	{
-		FSeaMesh M = IcoSphere(FMath::Clamp(Detail, 1, 6));
+		const FVector3f D = Dir.GetSafeNormal(UE_SMALL_NUMBER, FVector3f::UpVector);
 		const FVector3f Offset(Rand(1, Seed) * 50.f, Rand(2, Seed) * 50.f, Rand(3, Seed) * 50.f);
 		// Larger rocks get more, finer breaks: the noise is in metres of rock, not fractions of it.
 		const float Scale = FMath::Max(Radii.X, FMath::Max(Radii.Y, Radii.Z)) / 100.f;
+		const FVector3f Q = D * (1.2f + 0.25f * Scale) + Offset;
+		// 0.3.3: no noise finer than the triangles can show (it read as facets and spikes): one octave fewer for each
+		// step less detail, and the sharp breaks are gentler on small, coarsely cut rocks.
+		const int32 Detail1 = FMath::Clamp(Detail, 1, 6);
+		const float Lumps = Fbm(Q, FMath::Clamp(Detail1, 2, 5), Seed);
+		const float Breaks = Ridged(Q * 1.7f, Detail1 >= 5 ? 3 : 2, Seed + 7) - 0.5f;
+		// Rock breaks in shelves: a little stepping in height reads as strata. 0.3.3: a soft notch, not a hard step
+		// (the step was a crease in the light).
+		const float Band = FMath::Frac(D.Z * (2.f + Rand(4, Seed) * 3.f));
+		const float Shelf = -0.04f * FMath::Exp(-FMath::Square((Band - 0.07f) / 0.06f));
+		float r = 1.f + Roughness * (0.7f * Lumps + (Detail1 >= 4 ? 0.55f : 0.4f) * Breaks) + Shelf * Roughness;
+		r = FMath::Max(r, 0.35f);
+		FVector3f Pos = D * Radii * r;
+		if (Undercut > 0.f)
+		{
+			// Pulled in below the middle and a little wider just above it: a ledge with a hollow under it.
+			const float In = 1.f - FMath::SmoothStep(-0.7f, 0.1f, D.Z);
+			const float Lip = FMath::SmoothStep(-0.1f, 0.35f, D.Z) * (1.f - FMath::SmoothStep(0.45f, 0.95f, D.Z));
+			const float Across = (1.f - Undercut * In) * (1.f + 0.3f * Undercut * Lip);
+			Pos.X *= Across;
+			Pos.Y *= Across;
+		}
+		return Pos;
+	}
+
+	FSeaMesh Rock(const FVector3f& Radii, int32 Seed, float Roughness, int32 Detail, float Undercut)
+	{
+		FSeaMesh M = IcoSphere(FMath::Clamp(Detail, 1, 6));
 		for (int32 v = 0; v < M.Num(); ++v)
 		{
-			const FVector3f D = M.P[v];
-			const FVector3f Q = D * (1.2f + 0.25f * Scale) + Offset;
-			const float Lumps = Fbm(Q, 5, Seed);
-			const float Breaks = Ridged(Q * 1.7f, 3, Seed + 7) - 0.5f;
-			// Rock breaks in shelves: a little stepping in height reads as strata.
-			const float Shelf = FMath::Frac(D.Z * (2.f + Rand(4, Seed) * 3.f)) < 0.15f ? -0.04f : 0.f;
-			float r = 1.f + Roughness * (0.7f * Lumps + 0.55f * Breaks) + Shelf * Roughness;
-			r = FMath::Max(r, 0.35f);
-			FVector3f Pos = D * Radii * r;
-			M.P[v] = Pos;
+			M.P[v] = RockPoint(Radii, Seed, Roughness, Detail, M.P[v], Undercut);
 			// No sway: rocks, and the bodies of kina, sponges and the like, stay put.
 			M.UV[v] = FVector2f::ZeroVector;
 		}
 		M.ComputeNormals();
+		// 0.3.3: rougher rock is softened more in the light, so it reads as worn stone, not cut facets.
+		M.SmoothNormals(Roughness >= 0.3f ? 2 : 1);
 		return M;
 	}
 
@@ -328,6 +368,7 @@ namespace SeaShapes
 			}
 		}
 		M.ComputeNormals();
+		M.SmoothNormals(1); // 0.3.3: worn stone, not facets
 		return M;
 	}
 

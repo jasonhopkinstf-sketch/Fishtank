@@ -1012,7 +1012,9 @@ TArray<FSeaPiece> FSeaLayout::BuildPieces(bool bWithGeometry) const
 			continue;
 		}
 		const float Largest = O.Radii.GetMax();
-		const int32 Detail = Largest > 500.f ? 5 : (Largest > 150.f ? 4 : 3);
+		// 0.3.3: cut finer (was 5 above 5 m and 4 above 1.5 m): Nanite draws the extra triangles cheaply, and the rock
+		// no longer shows facets.
+		const int32 Detail = Largest > 350.f ? 5 : (Largest > 120.f ? 4 : 3);
 		FSeaMesh Rock = SeaShapes::Rock(FVector3f(O.Radii), O.Seed, O.Roughness, Detail);
 		Rock.Transform(FTransform3f(FRotator3f(0.f, O.Yaw, 0.f), FVector3f(O.Centre)));
 		Ground.Add(Rock);
