@@ -601,25 +601,41 @@ float FSeaLayout::GroundZ(float X, float Y) const
 	return Z;
 }
 
-void FSeaLayout::AddRock(int32 Feature, const FVector2D& At, const FVector& Radii, float Yaw, float Sink, bool bPile, float Lift, int32 Seed, float Roughness)
+void FSeaLayout::AddRock(int32 Feature, const FVector2D& At, const FVector& Radii, float Yaw, float Sink, bool bPile, float Lift, int32 Seed, float Roughness, float Undercut, float CapVary)
 {
 	const float Base = bPile ? GroundZ(At.X, At.Y) : SeabedZ(At.X, At.Y);
 	FVector R = Radii;
-	float CentreZ = Base + static_cast<float>(R.Z) * (1.f - 2.f * Sink) + Lift;
+	float S = Sink;
 	// 0.3.1: no rock reaches the surface. SeaShapes::Rock pushes a point out by up to about 1 + 0.7 * Roughness of
-	// its radius, so the top is kept under RockTop with that much to spare: first by squashing the rock (down to a
-	// third of its height, which reads as a flat-topped reef block), then by sinking it further into the ground.
+	// its radius, so the top is kept under RockTop with that much to spare.
+	// 0.3.3: 0.3.1 squashed every rock that was too tall down to RockTop, so the reef's rocks all ended in flat tops at
+	// one height, like tables. Now each rock has its own ceiling: lower by up to CapVary, by a slow wave along the reef
+	// (about 20 m) and a little from rock to rock. A rock too tall for it is first sunk deeper, then shrunk whole (it
+	// keeps its rounded shape), and only squashed when it would have to shrink by more than 40%.
+	const float Wave = FMath::Clamp(0.5f + 0.8f * SeaNoise::Fbm(FVector3f(At.X / 2000.f, At.Y / 2000.f, 3.1f), 3, 4041), 0.f, 1.f);
+	const float Cap = RockTop - CapVary * (0.7f * Wave + 0.3f * SeaNoise::Rand(Seed, 4043));
 	const float Bulge = 1.f + 0.8f * Roughness;
-	if (CentreZ + static_cast<float>(R.Z) * Bulge > RockTop)
+	const float Room = Cap - Base - Lift;
+	auto Reach = [Bulge](float Height, float SinkBy) { return Height * (1.f - 2.f * SinkBy + Bulge); };
+	if (Reach(static_cast<float>(R.Z), S) > Room)
 	{
-		const float Fit = (RockTop - Base - Lift) / FMath::Max(1.f - 2.f * Sink + Bulge, 0.1f);
-		const float Height = FMath::Max(Fit, static_cast<float>(R.Z) * 0.35f);
-		R.Z = Height;
-		CentreZ = FMath::Min(Base + Height * (1.f - 2.f * Sink) + Lift, RockTop - Height * Bulge);
-		if (CentreZ + Height * Bulge < Base + 20.f)
+		S = FMath::Max(S, 0.42f);
+		const float Fit = Room / FMath::Max(Reach(static_cast<float>(R.Z), S), 1.f);
+		if (Fit >= 0.6f)
 		{
-			return; // it would be buried whole (on the beach): leave it out
+			R *= Fit;
 		}
+		else
+		{
+			R.X *= 0.75f;
+			R.Y *= 0.75f;
+			R.Z = FMath::Max(Room / FMath::Max(1.f - 2.f * S + Bulge, 0.1f), static_cast<float>(R.Z) * 0.3f);
+		}
+	}
+	const float CentreZ = FMath::Min(Base + static_cast<float>(R.Z) * (1.f - 2.f * S) + Lift, RockTop - static_cast<float>(R.Z) * Bulge);
+	if (CentreZ + static_cast<float>(R.Z) * Bulge < Base + 20.f || R.Z < 15.f)
+	{
+		return; // it would be buried whole (on the beach): leave it out
 	}
 	FSeaObstacle& O = Obstacles.AddDefaulted_GetRef();
 	O.Centre = FVector(At.X, At.Y, CentreZ);
@@ -628,6 +644,7 @@ void FSeaLayout::AddRock(int32 Feature, const FVector2D& At, const FVector& Radi
 	O.Feature = Feature;
 	O.Seed = Seed;
 	O.Roughness = Roughness;
+	O.Undercut = Undercut;
 }
 
 void FSeaLayout::PlaceRocks()
@@ -651,12 +668,25 @@ void FSeaLayout::PlaceRocks()
 			const float Lift = Num(O, TEXT("lift"), 0.0) * M;
 			const bool bPile = Bool(O, TEXT("pile"), true);
 			const float Rough = Num(O, TEXT("roughness"), 0.35);
+			// 0.3.3, for a skyline: "outcrops" is the share of rocks made tall and narrow (spires and knobs standing up
+			// from the reef), "overhang" the share undercut into ledges, and "capVary" (m) how far below the highest
+			// allowed level a rock's top may be held, varying along the line (see AddRock).
+			const float Outcrops = Num(O, TEXT("outcrops"), 0.0);
+			const float Overhang = Num(O, TEXT("overhang"), 0.0);
+			const float CapVary = Num(O, TEXT("capVary"), 0.0) * M;
 			const TArray<FVector2D> Pts = Avoiding(Rows(O, TEXT("line")).Num() ? AlongLine(Rows(O, TEXT("line")), Count, Num(O, TEXT("jitter"), 2.0) * M, Seed) : InDisc(Nums(O, TEXT("around")), Count, Seed), O);
 			for (int32 i = 0; i < Pts.Num(); ++i)
 			{
 				const float R = FMath::Lerp(Size.X, Size.Y, FMath::Pow(SeaNoise::Rand(i + 200, Seed), 1.6f));
-				const FVector Radii(R * (0.8f + 0.5f * SeaNoise::Rand(i + 300, Seed)), R * (0.7f + 0.4f * SeaNoise::Rand(i + 400, Seed)), R * Squash * (0.75f + 0.5f * SeaNoise::Rand(i + 500, Seed)));
-				AddRock(F, Pts[i], Radii, 360.f * SeaNoise::Rand(i + 600, Seed), Sink, bPile, Lift, Seed * 1000 + i, Rough);
+				FVector Radii(R * (0.8f + 0.5f * SeaNoise::Rand(i + 300, Seed)), R * (0.7f + 0.4f * SeaNoise::Rand(i + 400, Seed)), R * Squash * (0.75f + 0.5f * SeaNoise::Rand(i + 500, Seed)));
+				if (SeaNoise::Rand(i + 700, Seed) < Outcrops)
+				{
+					Radii.X *= 0.55f;
+					Radii.Y *= 0.6f;
+					Radii.Z *= 1.9f;
+				}
+				const float Undercut = SeaNoise::Rand(i + 800, Seed) < Overhang ? 0.25f + 0.2f * SeaNoise::Rand(i + 801, Seed) : 0.f;
+				AddRock(F, Pts[i], Radii, 360.f * SeaNoise::Rand(i + 600, Seed), Sink, bPile, Lift, Seed * 1000 + i, Rough, Undercut, CapVary);
 			}
 		}
 		else if (Type == TEXT("pinnacle"))
@@ -1015,7 +1045,7 @@ TArray<FSeaPiece> FSeaLayout::BuildPieces(bool bWithGeometry) const
 		// 0.3.3: cut finer (was 5 above 5 m and 4 above 1.5 m): Nanite draws the extra triangles cheaply, and the rock
 		// no longer shows facets.
 		const int32 Detail = Largest > 350.f ? 5 : (Largest > 120.f ? 4 : 3);
-		FSeaMesh Rock = SeaShapes::Rock(FVector3f(O.Radii), O.Seed, O.Roughness, Detail);
+		FSeaMesh Rock = SeaShapes::Rock(FVector3f(O.Radii), O.Seed, O.Roughness, Detail, O.Undercut);
 		Rock.Transform(FTransform3f(FRotator3f(0.f, O.Yaw, 0.f), FVector3f(O.Centre)));
 		Ground.Add(Rock);
 		Pieces[*Index].Mesh.Append(Rock);

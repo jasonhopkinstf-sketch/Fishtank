@@ -160,13 +160,13 @@
       "colours": [[0.95, 0.45, 0.15], [0.75, 0.2, 0.45], [0.9, 0.8, 0.2]] }
   ],
   "features": [
-    { "type": "rocks", "about": "East point boulders", "line": [[-96, -95], [-92, -40], [-88, 0], [-78, 15]], "count": 70, "size": [2.7, 9.0], "squash": 0.75, "jitter": 8, "seed": 11 },
-    { "type": "rocks", "about": "West point boulders", "line": [[96, -95], [92, -40], [88, 0], [76, 15]], "count": 70, "size": [2.7, 9.0], "squash": 0.75, "jitter": 8, "seed": 12 },
-    { "type": "rocks", "about": "Outer reef, east arm", "line": [[-115, 30], [-80, 34], [-50, 37], [-22, 40]], "count": 60, "size": [2.16, 7.2], "squash": 0.65, "jitter": 5, "roughness": 0.45, "seed": 13 },
-    { "type": "rocks", "about": "Outer reef, west arm", "line": [[-8, 38], [20, 35], [50, 32], [115, 28]], "count": 70, "size": [2.16, 7.2], "squash": 0.65, "jitter": 5, "roughness": 0.45, "avoid": [[28, 47, 7]], "seed": 14 },
-    { "type": "rocks", "about": "Bommies in the lagoon", "label": "Lagoon", "around": [-40, -5, 22], "count": 22, "size": [1.44, 5.4], "squash": 0.8, "avoid": [[-45, 0, 5]], "seed": 15 },
-    { "type": "rocks", "about": "Bommies in the lagoon, west", "around": [35, -20, 20], "count": 18, "size": [1.44, 4.5], "squash": 0.8, "seed": 16 },
-    { "type": "rocks", "about": "Foot of the drop-off", "label": "Drop-off", "line": [[-120, 101], [-60, 102], [0, 101], [60, 102], [120, 101]], "count": 70, "size": [3.6, 9.0], "squash": 1.0, "sink": 0.5, "pile": false, "jitter": 2, "roughness": 0.5, "seed": 17 },
+    { "type": "rocks", "about": "East point boulders", "line": [[-96, -95], [-92, -40], [-88, 0], [-78, 15]], "count": 70, "size": [2.7, 9.0], "squash": 0.75, "jitter": 8, "overhang": 0.15, "capVary": 2.0, "seed": 11 },
+    { "type": "rocks", "about": "West point boulders", "line": [[96, -95], [92, -40], [88, 0], [76, 15]], "count": 70, "size": [2.7, 9.0], "squash": 0.75, "jitter": 8, "overhang": 0.15, "capVary": 2.0, "seed": 12 },
+    { "type": "rocks", "about": "Outer reef, east arm", "line": [[-115, 30], [-80, 34], [-50, 37], [-22, 40]], "count": 60, "size": [2.16, 7.2], "squash": 0.65, "jitter": 5, "roughness": 0.45, "outcrops": 0.2, "overhang": 0.3, "capVary": 4.5, "seed": 13 },
+    { "type": "rocks", "about": "Outer reef, west arm", "line": [[-8, 38], [20, 35], [50, 32], [115, 28]], "count": 70, "size": [2.16, 7.2], "squash": 0.65, "jitter": 5, "roughness": 0.45, "outcrops": 0.2, "overhang": 0.3, "capVary": 4.5, "avoid": [[28, 47, 7]], "seed": 14 },
+    { "type": "rocks", "about": "Bommies in the lagoon", "label": "Lagoon", "around": [-40, -5, 22], "count": 22, "size": [1.44, 5.4], "squash": 0.8, "outcrops": 0.1, "overhang": 0.35, "avoid": [[-45, 0, 5]], "seed": 15 },
+    { "type": "rocks", "about": "Bommies in the lagoon, west", "around": [35, -20, 20], "count": 18, "size": [1.44, 4.5], "squash": 0.8, "outcrops": 0.1, "overhang": 0.35, "seed": 16 },
+    { "type": "rocks", "about": "Foot of the drop-off", "label": "Drop-off", "line": [[-120, 101], [-60, 102], [0, 101], [60, 102], [120, 101]], "count": 70, "size": [3.6, 9.0], "squash": 1.0, "sink": 0.5, "pile": false, "jitter": 2, "roughness": 0.5, "overhang": 0.2, "seed": 17 },
     { "type": "pinnacle", "about": "Pinnacle on the outer slope", "label": "Pinnacle", "at": [45, 78], "base": 7, "top": -12, "layers": 6, "seed": 18 },
     { "type": "arch", "about": "Arch outside the reef", "label": "Arch", "at": [28, 47], "hole": 3, "thick": 1.8, "yaw": 0, "seed": 19 },
     { "type": "arch", "about": "Small arch in the lagoon", "label": "Small arch", "at": [-45, 0], "hole": 2.5, "thick": 1.5, "yaw": 25, "lean": 5, "seed": 20 },
@@ -221,6 +221,7 @@
       "pieces": 200, "clusters": 30, "onRock": 0.35, "spread": 1.8,
       "kinds": ["brain", "table", "sponge", "fan", "tube", "anemone"],
       "colours": [[0.3, 1.0, 0.45], [1.0, 0.5, 0.1], [0.62, 0.3, 1.0], [0.25, 0.55, 1.0], [1.0, 0.3, 0.4]],
-      "avoid": [[-30, 75, 13], [45, 78, 9]], "seed": 37 }
+      "avoid": [[-30, 75, 13], [45, 78, 9]], "seed": 37 },
+    { "type": "rocks", "about": "Bommies in front of the start (0.3.3), so the first look is a reef", "around": [5, -39, 9], "count": 9, "size": [1.1, 2.8], "squash": 0.85, "outcrops": 0.15, "overhang": 0.35, "avoid": [[0, -53, 5]], "seed": 38 }
   ]
 }

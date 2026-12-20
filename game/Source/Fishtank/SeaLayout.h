@@ -78,6 +78,8 @@ struct FSeaObstacle
 	int32 Feature = -1;
 	int32 Seed = 0;
 	float Roughness = 0.35f;
+	/** 0.3.3: how much the rock is pulled in below its middle (SeaShapes::Rock), for overhangs. */
+	float Undercut = 0.f;
 };
 
 /**
@@ -155,7 +157,11 @@ private:
 	 */
 	TArray<FCoralSpot> CoralPlan(const TSharedPtr<class FJsonObject>& O, int32 Seed, int32 Count = -1) const;
 	void PlaceRocks();
-	void AddRock(int32 Feature, const FVector2D& At, const FVector& Radii, float Yaw, float Sink, bool bPile, float Lift, int32 Seed, float Roughness);
+	/**
+	 * 0.3.3: CapVary (cm) is how far below RockTop this rock's highest point may be held, varying along the reef and
+	 * from rock to rock, so reef tops make a skyline rather than one flat level; Undercut makes an overhang.
+	 */
+	void AddRock(int32 Feature, const FVector2D& At, const FVector& Radii, float Yaw, float Sink, bool bPile, float Lift, int32 Seed, float Roughness, float Undercut = 0.f, float CapVary = 0.f);
 	float RidgeLift(float X, float Y, float* OutRockiness = nullptr) const;
 
 	TSharedPtr<class FJsonObject> Root;
