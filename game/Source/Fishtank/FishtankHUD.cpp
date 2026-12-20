@@ -232,11 +232,12 @@ void AFishtankHUD::DrawHUD()
 	ViewBox = FBox2D(ForceInit);
 	if (Fish && Fish->IsAboard())
 	{
-		LeaveBox = DrawBoatPrompt(bPhone ? TEXT("Leave boat") : TEXT("E  leave the boat      Look around:  mouse, touchpad or arrow keys"), Scale);
+		LeaveBox = DrawBoatPrompt(bPhone ? TEXT("Leave boat") : TEXT("B  leave the boat      Look around:  mouse, touchpad or arrow keys"), Scale);
 	}
 	else if (Fish && Fish->CanBoard())
 	{
-		BoardBox = DrawBoatPrompt(TEXT("Tap / press E to board"), Scale);
+		// 0.3.1: B boards on a PC (E turned right and boarded at once); a tap on a phone.
+		BoardBox = DrawBoatPrompt(bPhone ? TEXT("Tap to board the boat") : TEXT("Press B to board the boat"), Scale);
 	}
 	// 0.3.0: on a phone, a small View tap box at the top, just left of the small map, changes the camera view (not
 	// aboard the boat, which has its own). Clear of the help box on the left and the frame rate in the middle.
@@ -437,7 +438,7 @@ void AFishtankHUD::DrawControls(float Scale)
 		TEXT("Faster:  hold Shift"),
 		TEXT("Map:  M,  then click a spot to swim there (any key stops)"),
 		TEXT("Camera view:  V"),
-		TEXT("Glass-bottom boat:  swim up under it and press E;  E again to leave"),
+		TEXT("Glass-bottom boat:  swim up under it and press B;  B again to leave"),
 		TEXT("Frame rate:  F      Full screen:  F11      Hide this:  H      Quit:  Esc"),
 	};
 	// 0.2.7: a phone has thumb sticks, not keys. The box sits top-left, clear of the left stick.

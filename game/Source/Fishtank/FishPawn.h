@@ -66,9 +66,9 @@ public:
 	static const TCHAR* ViewName(int32 Index);
 
 	/**
-	 * 0.3.0 glass-bottom boat. Near the surface under or beside it you can board (E, or the HUD's tap); aboard, the
-	 * camera is in the boat looking down through its glass floor, the mouse, arrow keys or right stick look round,
-	 * and E (or the Leave boat tap) drops you back into the water under it.
+	 * 0.3.0 glass-bottom boat. Near the surface under or beside it you can board (B since 0.3.1, or the HUD's tap);
+	 * aboard, the camera is in the boat looking down through its glass floor, the mouse, arrow keys or right stick
+	 * look round, and B (or the Leave boat tap) drops you back into the water under it.
 	 */
 	bool CanBoard() const { return bNearBoat; }
 	bool IsAboard() const;

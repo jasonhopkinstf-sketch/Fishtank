@@ -309,7 +309,8 @@ void AFishPawn::StepAboard(float Dt, APlayerController* PC)
 	AGlassBoat* Boat = Aboard.Get();
 	if (PC && !bHeld)
 	{
-		if (PC->WasInputKeyJustPressed(EKeys::E))
+		// 0.3.1: B leaves (E did, but E also turns right).
+		if (PC->WasInputKeyJustPressed(EKeys::B))
 		{
 			LeaveBoat();
 			return;
@@ -429,8 +430,9 @@ void AFishPawn::Tick(float Dt)
 	bNearBoat = Boat && Boat->CanBoardFrom(GetActorLocation());
 	if (PC && !bHeld)
 	{
-		// 0.3.0: E at the surface by the boat goes aboard (E also turns right, but not once aboard).
-		if (bNearBoat && PC->WasInputKeyJustPressed(EKeys::E))
+		// 0.3.0: at the surface by the boat, a key goes aboard. 0.3.1: B, not E, which also turns right, so turning
+		// near the boat no longer boards it.
+		if (bNearBoat && PC->WasInputKeyJustPressed(EKeys::B))
 		{
 			BoardBoat();
 			return;
