@@ -10,6 +10,16 @@
 #include "SeaMeshAsset.h"
 #include "FishtankSettings.h"
 
+namespace
+{
+	/**
+	 * 0.3.3: fish further than this (cm) stop being drawn (fading from Start; bigger fish up to 30% further). The
+	 * water is about 90% faded at 45 m and 94% at 55 m, so they are gone into the blue by then.
+	 */
+	constexpr float FishCullStart = 4200.f;
+	constexpr float FishCullEnd = 5500.f;
+}
+
 ASeaLife::ASeaLife()
 {
 	PrimaryActorTick.bCanEverTick = true;
@@ -58,17 +68,26 @@ void ASeaLife::Build(const FSeaLayout& InLayout)
 				S.Rocks.Add(o);
 			}
 		}
+		const float Size = Sp->Body == TEXT("ray") ? Sp->RaySpan : Sp->Look.Length;
 		S.Mesh = NewObject<UInstancedStaticMeshComponent>(this, *FString::Printf(TEXT("Swarm_%02d_%s"), g, *Sp->Id));
 		S.Mesh->SetStaticMesh(Mesh);
 		S.Mesh->SetMaterial(0, FishMaterial);
 		S.Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		S.Mesh->NumCustomDataFloats = 3;
-		S.Mesh->SetCastShadow(Sp->Look.Length > 30.f || Sp->Body == TEXT("ray"));
+		// 0.3.3: below quality level 2, no fish casts a shadow: a moving fish's shadow has to be drawn again every
+		// frame wherever it falls (about 0.5 to 1 ms with the big schools in view).
+		S.Mesh->SetCastShadow((Sp->Look.Length > 30.f || Sp->Body == TEXT("ray")) && FishtankQuality::Level() >= 2);
+		// 0.3.3: fish fade out past FishCullStart and stop being drawn past FishCullEnd (a phone's are nearer): the
+		// water hides almost everything beyond about 50 m anyway, and every fish was drawn however far off, each
+		// about a thousand triangles, three times a frame (depth, colour and motion). With the big schools across the
+		// bay that was millions of triangles for fish no one could see: expected about 1 to 2 ms on the PC.
+		const float CullScale = FishtankPhone::IsPhone() ? 0.7f : 1.f;
+		const float Big = FMath::Clamp(Size / 100.f, 0.f, 1.f);
+		S.Mesh->SetCullDistances(FMath::RoundToInt(FishCullStart * CullScale * (1.f + 0.3f * Big)), FMath::RoundToInt(FishCullEnd * CullScale * (1.f + 0.3f * Big)));
 		S.Mesh->SetupAttachment(RootComponent);
 		S.Mesh->RegisterComponent();
 		AddInstanceComponent(S.Mesh);
 
-		const float Size = Sp->Body == TEXT("ray") ? Sp->RaySpan : Sp->Look.Length;
 		const float Amp = Sp->Body == TEXT("ray") ? Size * 0.12f : Size * 0.07f;
 		// 0.2.7: a quarter of the fish on a phone (FishtankPhone::Thin).
 		const int32 Make = FishtankPhone::Thin(G.Count, 4);

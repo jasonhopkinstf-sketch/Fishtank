@@ -235,32 +235,35 @@ void AFishtankGameMode::StartPlay()
 	// top ("Epic") quality and 32 with shadows, Lumen lighting and reflections one step down at "High", with no
 	// visible change to the water. Set at every start, so a quality saved by an earlier run can't carry over;
 	// -FTCvars, applied after, still overrides them for tests.
-	static const TCHAR* Quality[][2] = {
-		{ TEXT("sg.ShadowQuality"), TEXT("2") },
-		{ TEXT("sg.GlobalIlluminationQuality"), TEXT("2") },
-		{ TEXT("sg.ReflectionQuality"), TEXT("2") },
+	// 0.3.3: by quality level (FishtankQuality::Level: 2 on a PC, 0 on a phone and with -FTPhone; -FTQuality=N).
+	// 0.3.2 measured 32.5 frames a second on the PC start view (goal 45) and 38.1 with -FTPhone (goal 55). Expected
+	// savings, to be measured with Tools\perf-check.ps1 (each is a guess until then):
+	// - Level 2, 85% of the screen's resolution, scaled up by Unreal's temporal upscaler (was 100%): about 28% fewer
+	//   pixels for Lumen's screen probes, lighting, shadow projection, fog and the base pass, roughly 3 to 5 ms if
+	//   those dominate. Lumen's screen probes one per 32 pixels (Unreal's High may already do this; if it was 16, about
+	//   1 ms more).
+	// - Level 1, as 2 at 75% and without the volumetric fog (the light shafts): 1 to 3 ms more.
+	// - Level 0 (phone), 70%, no volumetric fog, and Lumen's bounced light and reflections off (global illumination and
+	//   reflections at Unreal's Medium, which falls back to the sky light with distance-field ambient occlusion), and
+	//   shadows one step down: Lumen was the biggest single cost in 0.2.1's tests (18 to 33 frames a second with it
+	//   off), likely 5 to 8 ms here. The phone itself draws with Unreal's mobile renderer, which has no Lumen, so this
+	//   is also closer to what the phone shows.
+	const int32 Level = FishtankQuality::Level();
+	const TCHAR* const Two = TEXT("2");
+	const TCHAR* const One = TEXT("1");
+	const TCHAR* Quality[][2] = {
+		{ TEXT("sg.ShadowQuality"), Level >= 1 ? Two : One },
+		{ TEXT("sg.GlobalIlluminationQuality"), Level >= 1 ? Two : One },
+		{ TEXT("sg.ReflectionQuality"), Level >= 1 ? Two : One },
+		// 0.2.7: a phone draws fewer pixels, scaled up (it was 75%; 0.3.3 levels as above).
+		{ TEXT("r.ScreenPercentage"), Level >= 2 ? TEXT("85") : (Level == 1 ? TEXT("75") : TEXT("70")) },
+		{ TEXT("r.Lumen.ScreenProbeGather.DownsampleFactor"), TEXT("32") },
+		// 0.3.0: the light shafts come from the volumetric fog; below level 2 there is none (SpawnWater), and this
+		// coarser grid is kept for tests that turn it on.
+		{ TEXT("r.VolumetricFog.GridPixelSize"), Level >= 2 ? nullptr : TEXT("16") },
+		{ TEXT("r.VolumetricFog.GridSizeZ"), Level >= 2 ? nullptr : TEXT("64") },
 	};
-	// 0.2.7: a phone draws fewer pixels: three quarters of the screen's resolution, scaled up.
-	if (FishtankPhone::IsPhone())
-	{
-		if (IConsoleVariable* V = IConsoleManager::Get().FindConsoleVariable(TEXT("r.ScreenPercentage")))
-		{
-			V->Set(TEXT("75"), ECVF_SetByGameSetting);
-		}
-		// 0.3.0: the light shafts come from the volumetric fog; on a phone it is worked out on a coarser grid.
-		// (0.3.1: a phone draws no volumetric fog at all, SpawnWater; this grid is kept for tests that turn it on.)
-		static const TCHAR* PhoneFog[][2] = {
-			{ TEXT("r.VolumetricFog.GridPixelSize"), TEXT("16") },
-			{ TEXT("r.VolumetricFog.GridSizeZ"), TEXT("64") },
-		};
-		for (const auto& Q : PhoneFog)
-		{
-			if (IConsoleVariable* V = IConsoleManager::Get().FindConsoleVariable(Q[0]))
-			{
-				V->Set(Q[1], ECVF_SetByGameSetting);
-			}
-		}
-	}
+	UE_LOG(LogFishtank, Display, TEXT("Quality level %d"), Level);
 	for (const auto& Q : Quality)
 	{
 		if (!Q[1])
@@ -410,7 +413,8 @@ void AFishtankGameMode::SpawnWater()
 {
 	UWorld* World = GetWorld();
 	const float Density = GetDefault<UFishtankSettings>()->WaterDensity;
-	const bool bPhone = FishtankPhone::IsPhone();
+	// 0.3.3: the light shafts (volumetric fog) only at quality level 2 (was: not on a phone).
+	const bool bNoShafts = FishtankQuality::Level() < 2;
 
 	// The sun, high and a little to the north, its light rippling through the surface. The light function also
 	// dims it with depth, so the drop-off is dark and the shallows are bright. (M_SeaCaustics traces each point back
@@ -424,8 +428,8 @@ void AFishtankGameMode::SpawnWater()
 		L->SetIntensity(14.f);
 		L->SetLightColor(SunColour);
 		// 0.3.3: the shafts a little less strong close up (was 4), as the water near the camera reads clearer now.
-		L->SetVolumetricScatteringIntensity(bPhone ? 2.5f : 3.5f);
-		L->bCastVolumetricShadow = !bPhone;
+		L->SetVolumetricScatteringIntensity(bNoShafts ? 2.5f : 3.5f);
+		L->bCastVolumetricShadow = !bNoShafts;
 		L->SetDynamicShadowDistanceMovableLight(9000.f);
 		// How wide the sun is, which sets how soft its shadows are. 0.1.x used 4 degrees for soft underwater
 		// shadows, but the 0.2.2 tests showed dark saw-edged patches on open sand that went away only with
@@ -514,7 +518,7 @@ void AFishtankGameMode::SpawnWater()
 		// 0.3.1: no volumetric fog on a phone. It was the light shafts' cost there: a grid of cells through the
 		// water, each lit by the sun through the caustics light function, every frame. The phone keeps the plain
 		// height fog (a little brighter, PhoneFogLift) and the caustics on the bottom.
-		F->SetVolumetricFog(!IsOff(TEXT("volfog")) && !bPhone);
+		F->SetVolumetricFog(!IsOff(TEXT("volfog")) && !bNoShafts);
 		F->SetVolumetricFogScatteringDistribution(0.75f);
 		// 0.3.3: bluer (was 150, 215, 255), since the sun is warmer now: the far water stays a clear deep blue.
 		F->SetVolumetricFogAlbedo(FColor(120, 196, 255));
@@ -524,7 +528,7 @@ void AFishtankGameMode::SpawnWater()
 		SetFloatByName(F, TEXT("VolumetricFogNearFadeInDistance"), FogClear);
 		F->SetVolumetricFogExtinctionScale(0.8f * Density);
 		// The shafts reach further on a PC; a phone works out a shorter stretch of water.
-		F->SetVolumetricFogDistance(bPhone ? 3500.f : 8000.f);
+		F->SetVolumetricFogDistance(bNoShafts ? 3500.f : 8000.f);
 		F->SetVisibility(!IsOff(TEXT("fog")));
 		F->MarkRenderStateDirty();
 	}
@@ -572,8 +576,10 @@ void AFishtankGameMode::SpawnWater()
 	P.WhiteTemp = 7200.f;
 	P.bOverride_SceneFringeIntensity = true;
 	P.SceneFringeIntensity = 0.6f;
+	// 0.3.3: Unreal's default 1 (was 1.5): Lumen lights its scene of surfaces at a coarser grain; its bounced light under
+	// the water is soft anyway. Expected saving about 0.3 to 1 ms.
 	P.bOverride_LumenSceneLightingQuality = true;
-	P.LumenSceneLightingQuality = 1.5f;
+	P.LumenSceneLightingQuality = 1.f;
 
 	// 0.2.1 colour fix. The 0.2.0 colour test showed the green cast is Lumen's bounced light lighting the
 	// volumetric fog: with Lumen off the start view is the deep teal of the 0.1.8 editor shots (mid 0,120,133),
@@ -627,7 +633,7 @@ void AFishtankGameMode::SetDepthLight()
 	{
 		// Bright clear blue near the surface, deep blue and a little thicker at the drop-off.
 		const float Density = GetDefault<UFishtankSettings>()->WaterDensity;
-		WaterFog->SetFogInscatteringColor(FMath::Lerp(DeepWater, ShallowWater, F) * (FishtankPhone::IsPhone() ? PhoneFogLift : 1.f));
+		WaterFog->SetFogInscatteringColor(FMath::Lerp(DeepWater, ShallowWater, F) * (FishtankQuality::Level() < 2 ? PhoneFogLift : 1.f));
 		WaterFog->SetFogDensity(FMath::Lerp(DeepFog, ShallowFog, F) * Density);
 	}
 	// Auto exposure would brighten the deep straight back up; hold it down from +1.3 (Unreal's default is +1),
@@ -761,7 +767,8 @@ void AFishtankGameMode::WriteSettingsNote() const
 		TEXT("r.Lumen.TranslucencyVolume.Enable"), TEXT("r.Lumen.ScreenProbeGather.DownsampleFactor"),
 		TEXT("r.Shadow.Virtual.SMRT.ExtrapolateMaxSlopeDirectional"), TEXT("r.Shadow.Virtual.SMRT.RayCountDirectional"),
 	};
-	FString Note = FString::Printf(TEXT("build=%s editor=%d rhi=%s featurelevel=%d off=%s\n"),
+	FString Note = FString::Printf(TEXT("quality=%d\n"), FishtankQuality::Level());
+	Note += FString::Printf(TEXT("build=%s editor=%d rhi=%s featurelevel=%d off=%s\n"),
 #if UE_BUILD_SHIPPING
 		TEXT("Shipping"),
 #elif UE_BUILD_DEVELOPMENT
