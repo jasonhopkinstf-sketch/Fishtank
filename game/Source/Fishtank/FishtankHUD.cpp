@@ -233,7 +233,19 @@ void AFishtankHUD::DrawHUD()
 		if (bBigMap)
 		{
 			// 0.3.0: a little smaller on a phone, to keep clear of the thumb sticks in the bottom corners.
-			const float Size = Canvas->ClipY * (bPhone ? 0.72f : 0.8f);
+			float Size = FMath::Min(Canvas->ClipY * (bPhone ? 0.72f : 0.8f), Canvas->ClipX * 0.92f);
+			// 0.3.3: on a near-square screen (the Fold opened out) the legend had no room beside the map and sat on it,
+			// over markers and names. The map shrinks a little (to 60% of the height at the least) until it fits.
+			for (int32 Try = 0; Try < 12 && Size > Canvas->ClipY * 0.6f; ++Try)
+			{
+				const float Ts = MapTextScale(Size);
+				const float Room = (Canvas->ClipX - Size) * 0.5f - Size * 0.03f - 8.f * Ts - 4.f;
+				if (Room >= LegendSize(Ts).X)
+				{
+					break;
+				}
+				Size *= 0.96f;
+			}
 			const float Bx = (Canvas->ClipX - Size) * 0.5f, By = (Canvas->ClipY - Size) * 0.5f;
 			DrawMap(*Layout, Bx, By, Size, true);
 			BigMapBox = FBox2D(FVector2D(Bx, By), FVector2D(Bx + Size, By + Size));
@@ -369,6 +381,58 @@ void AFishtankHUD::MakeMapPicture(const FSeaLayout& Layout)
 	MapPicture->UpdateResource();
 }
 
+namespace
+{
+	/** 0.3.3: the area two boxes share (screen pixels squared), 0 if they don't touch. */
+	float OverlapArea(const FBox2D& A, const FBox2D& B)
+	{
+		const double Ox = FMath::Min(A.Max.X, B.Max.X) - FMath::Max(A.Min.X, B.Min.X);
+		const double Oy = FMath::Min(A.Max.Y, B.Max.Y) - FMath::Max(A.Min.Y, B.Min.Y);
+		return (Ox > 0.0 && Oy > 0.0) ? static_cast<float>(Ox * Oy) : 0.f;
+	}
+
+	/** 0.3.3: how far a marker of each kind reaches from its middle, in R (DrawMarker draws them). */
+	FVector2D MarkReach(EMapMark Kind)
+	{
+		switch (Kind)
+		{
+		case EMapMark::Octopus: return FVector2D(1.3, 1.3);
+		case EMapMark::Shark: return FVector2D(1.4, 1.5);
+		case EMapMark::Boat: return FVector2D(1.7, 0.8);
+		case EMapMark::Target: return FVector2D(2.3, 2.3);
+		default: return FVector2D(1.1, 1.1);
+		}
+	}
+}
+
+float AFishtankHUD::MapTextScale(float Size)
+{
+	// 0.3.3: a little smaller than 0.3.1's (Size / 400), so the eleven names crowd the map less. It goes with the
+	// map's size, so the names cover the same share of the map on any screen, the Fold's included.
+	return FMath::Max(Size / 450.f, 0.9f);
+}
+
+FVector2D AFishtankHUD::LegendSize(float TextScale)
+{
+	UFont* Font = GEngine->GetSmallFont();
+	const float Ls = TextScale * 0.8f;
+	float W = 0.f;
+	for (int32 i = 0; i < NumLegendRows; ++i)
+	{
+		float Tw = 0.f, Th = 0.f;
+		GetTextSize(LegendText(i), Tw, Th, Font, Ls);
+		W = FMath::Max(W, Tw);
+	}
+	const float Margin = 6.f * Ls;
+	return FVector2D(W + 26.f * Ls + 2.f * Margin, 20.f * Ls * NumLegendRows + 2.f * Margin);
+}
+
+const TCHAR* AFishtankHUD::LegendText(int32 Row)
+{
+	static const TCHAR* Texts[NumLegendRows] = { TEXT("School of fish"), TEXT("Shark"), TEXT("Octopus"), TEXT("Glass-bottom boat"), TEXT("Swimming to") };
+	return Texts[FMath::Clamp(Row, 0, NumLegendRows - 1)];
+}
+
 void AFishtankHUD::DrawMap(const FSeaLayout& Layout, float X, float Y, float Size, bool bLabels)
 {
 	const float Pad = Size * 0.03f;
@@ -383,36 +447,17 @@ void AFishtankHUD::DrawMap(const FSeaLayout& Layout, float X, float Y, float Siz
 		return FVector2D(X + (MapArea.Max.X - W.X) / Span.X * Size, Y + (MapArea.Max.Y - W.Y) / Span.Y * Size);
 	};
 	UFont* Font = bLabels ? GEngine->GetMediumFont() : GEngine->GetSmallFont();
-	const float TextScale = FMath::Max(Size / 400.f, 0.9f);
-	// 0.3.1: the big map's place names are gathered here and drawn after the markers (on a soft backing, nudged
-	// apart so none overlap); in 0.3.0 the markers covered them and "Small arch" and "Lagoon" ran into each other.
-	TArray<FMapLabel> Labels;
-	if (bLabels)
-	{
-		auto AddLabel = [&](const FString& Text, const FVector2D& Centre)
-		{
-			FMapLabel& L = Labels.AddDefaulted_GetRef();
-			L.Text = Text;
-			GetTextSize(Text, L.W, L.H, Font, TextScale);
-			L.C = Centre;
-		};
-		for (const FSeaLandmark& L : Layout.GetLandmarks())
-		{
-			AddLabel(L.Label, ToScreen(L.At));
-		}
-		// Out to sea is north, up the picture (see MakeMapPicture), and the beach south.
-		AddLabel(TEXT("Open sea (north)"), FVector2D(X + Size * 0.5f, Y + 22.f * TextScale));
-		AddLabel(TEXT("Beach (south)"), FVector2D(X + Size * 0.5f, Y + Size - 22.f * TextScale));
-		SpreadLabels(Labels, FVector2D(X, Y), FVector2D(X + Size, Y + Size), 4.f * TextScale);
-	}
+	const float TextScale = bLabels ? MapTextScale(Size) : FMath::Max(Size / 400.f, 0.9f);
 
-	// 0.3.0: what lives where, as it moves: the middle of each school of fish, each shark and each octopus.
+	// 0.3.0: what lives where, as it moves: the middle of each school of fish, each shark and each octopus, the boat,
+	// and where you're swimming to. 0.3.3: gathered first, so the place names can keep clear of them.
 	const float Mark = FMath::Max(Size * (bLabels ? 0.01f : 0.016f), 3.f);
+	TArray<TPair<EMapMark, FVector2D>> Marks;
 	auto MarkAt = [&](EMapMark Kind, const FVector& W)
 	{
 		if (MapArea.IsInside(FVector2D(W.X, W.Y)))
 		{
-			DrawMarker(Kind, ToScreen(FVector2D(W.X, W.Y)), Mark);
+			Marks.Emplace(Kind, ToScreen(FVector2D(W.X, W.Y)));
 		}
 	};
 	const AFishtankGameMode* Mode = ModeOf(GetWorld());
@@ -440,13 +485,104 @@ void AFishtankHUD::DrawMap(const FSeaLayout& Layout, float X, float Y, float Siz
 	{
 		MarkAt(EMapMark::Boat, Boat->GetActorLocation());
 	}
+	const AFishPawn* Traveller = PlayerOwner ? Cast<AFishPawn>(PlayerOwner->GetPawn()) : nullptr;
+	if (Traveller && Traveller->IsTravelling())
+	{
+		const FVector2D Goal = Traveller->GetTravelTarget();
+		MarkAt(EMapMark::Target, FVector(Goal.X, Goal.Y, 0.0));
+	}
+	// You: where the arrow goes, and its size.
+	const APawn* Me = PlayerOwner ? PlayerOwner->GetPawn() : nullptr;
+	const float ArrowLen = FMath::Max(Size * 0.035f, 8.f);
+	const FVector2D MePos = Me ? ToScreen(FVector2D(Me->GetActorLocation().X, Me->GetActorLocation().Y)) : FVector2D::ZeroVector;
+
+	// 0.3.1: the big map's place names, drawn after the markers on a backing. 0.3.3: each is placed where it covers
+	// the fewest markers and other names (on its spot, or just above, below or beside it, with a short line back to
+	// the spot when it moved), then nudged apart; the legend is placed first so the names keep off it too.
+	TArray<FMapLabel> Labels;
+	FBox2D Legend(ForceInit);
+	const float LabelMargin = 4.f * TextScale;
 	if (bLabels)
 	{
-		const FLinearColor Backing(0.f, 0.02f, 0.04f, 0.45f);
-		const float M = 4.f * TextScale;
+		auto AddLabel = [&](const FString& Text, const FVector2D& Centre, bool bEdge)
+		{
+			FMapLabel& L = Labels.AddDefaulted_GetRef();
+			L.Text = Text;
+			GetTextSize(Text, L.W, L.H, Font, TextScale);
+			L.C = Centre;
+			L.Anchor = Centre;
+			L.bEdge = bEdge;
+		};
+		// Out to sea is north, up the picture (see MakeMapPicture), and the beach south. These two go first: they
+		// can only slide along the map's edge.
+		AddLabel(TEXT("Open sea (north)"), FVector2D(X + Size * 0.5f, Y + 22.f * TextScale), true);
+		AddLabel(TEXT("Beach (south)"), FVector2D(X + Size * 0.5f, Y + Size - 22.f * TextScale), true);
+		for (const FSeaLandmark& L : Layout.GetLandmarks())
+		{
+			AddLabel(L.Label, ToScreen(L.At), false);
+		}
+		Legend = PlaceLegend(X, Y, Size, Pad, TextScale, Labels);
+		TArray<FBox2D> Avoid;
+		for (const TPair<EMapMark, FVector2D>& M : Marks)
+		{
+			const FVector2D Reach = MarkReach(M.Key) * Mark + FVector2D(3.0, 3.0);
+			Avoid.Add(FBox2D(M.Value - Reach, M.Value + Reach));
+		}
+		if (Me)
+		{
+			Avoid.Add(FBox2D(MePos - FVector2D(ArrowLen, ArrowLen), MePos + FVector2D(ArrowLen, ArrowLen)));
+		}
+		if (Legend.bIsValid && OverlapArea(Legend, FBox2D(FVector2D(X, Y), FVector2D(X + Size, Y + Size))) > 0.f)
+		{
+			Avoid.Add(FBox2D(Legend.Min - FVector2D(LabelMargin, LabelMargin), Legend.Max + FVector2D(LabelMargin, LabelMargin)));
+		}
+		PlaceLabels(Labels, Avoid, FVector2D(X, Y), FVector2D(X + Size, Y + Size), LabelMargin, Mark * 2.f + LabelMargin);
+	}
+
+	for (const TPair<EMapMark, FVector2D>& M : Marks)
+	{
+		DrawMarker(M.Key, M.Value, Mark);
+	}
+
+	// You: an arrow pointing the way you face.
+	if (Me && PlayerOwner)
+	{
+		const FVector Loc = Me->GetActorLocation();
+		const FVector2D P = MePos;
+		const float Yaw = FMath::DegreesToRadians(PlayerOwner->GetControlRotation().Yaw);
+		const FVector2D F(-FMath::Cos(Yaw), -FMath::Sin(Yaw)); // screen: up the picture is +Y, left is +X (0.2.7)
+		const FVector2D Side(-F.Y, F.X);
+		const float Len = ArrowLen;
+		const FVector2D Tip = P + F * Len, A = P - F * Len * 0.6f + Side * Len * 0.6f, Bk = P - F * Len * 0.6f - Side * Len * 0.6f;
+		const FLinearColor Arrow(1.f, 0.35f, 0.25f, 1.f);
+		const float T = FMath::Max(Size / 180.f, 2.f);
+		DrawLine(Tip.X, Tip.Y, A.X, A.Y, Arrow, T);
+		DrawLine(A.X, A.Y, Bk.X, Bk.Y, Arrow, T);
+		DrawLine(Bk.X, Bk.Y, Tip.X, Tip.Y, Arrow, T);
+		const FString DepthText = FString::Printf(TEXT("Depth %d m"), FMath::RoundToInt(FMath::Max(0.f, -Loc.Z / 100.f)));
+		DrawText(DepthText, Ink, X, Y + Size + Size * 0.04f, GEngine->GetMediumFont(), TextScale * (bLabels ? 1.f : 1.2f));
+	}
+
+	if (bLabels)
+	{
+		// 0.3.3: a firmer backing (0.45 in 0.3.1), and for a name that moved off its spot, a thin line back to a dot
+		// on the spot.
+		const FLinearColor Backing(0.f, 0.02f, 0.04f, 0.68f);
+		const FLinearColor Leader(0.85f, 0.95f, 1.f, 0.75f);
+		const float M = LabelMargin;
 		for (const FMapLabel& L : Labels)
 		{
-			DrawRect(Backing, L.C.X - L.W * 0.5f - M, L.C.Y - L.H * 0.5f - M * 0.5f, L.W + 2.f * M, L.H + M);
+			const FBox2D Box(FVector2D(L.C.X - L.W * 0.5f - M, L.C.Y - L.H * 0.5f - M * 0.5f), FVector2D(L.C.X + L.W * 0.5f + M, L.C.Y + L.H * 0.5f + M * 0.5f));
+			if (!L.bEdge && !Box.IsInside(L.Anchor))
+			{
+				const FVector2D Near(FMath::Clamp(L.Anchor.X, Box.Min.X, Box.Max.X), FMath::Clamp(L.Anchor.Y, Box.Min.Y, Box.Max.Y));
+				const float Th = FMath::Max(TextScale, 1.f);
+				DrawLine(L.Anchor.X, L.Anchor.Y, Near.X, Near.Y, Leader, Th);
+				const float D = FMath::Max(2.f * TextScale, 2.f);
+				DrawRect(MarkEdge, L.Anchor.X - D - 1.f, L.Anchor.Y - D - 1.f, 2.f * D + 2.f, 2.f * D + 2.f);
+				DrawRect(Leader, L.Anchor.X - D, L.Anchor.Y - D, 2.f * D, 2.f * D);
+			}
+			DrawRect(Backing, Box.Min.X, Box.Min.Y, Box.Max.X - Box.Min.X, Box.Max.Y - Box.Min.Y);
 			DrawText(L.Text, Ink, L.C.X - L.W * 0.5f, L.C.Y - L.H * 0.5f, Font, TextScale);
 		}
 		// West and east beside the map, outside it (Unreal's axes are left-handed: with north up the picture, the
@@ -456,36 +592,9 @@ void AFishtankHUD::DrawMap(const FSeaLayout& Layout, float X, float Y, float Siz
 		GetTextSize(TEXT("East"), Ew, Eh, Font, TextScale);
 		DrawText(TEXT("West"), Soft, FMath::Max(2.f, X - Pad - Ww - 8.f * TextScale), Y + (Size - Wh) * 0.5f, Font, TextScale);
 		DrawText(TEXT("East"), Soft, FMath::Min(Canvas->ClipX - Ew - 2.f, X + Size + Pad + 8.f * TextScale), Y + (Size - Eh) * 0.5f, Font, TextScale);
-		DrawLegend(X, Y, Size, Pad, TextScale, Labels);
+		DrawLegendAt(Legend, Size, TextScale);
 		const TCHAR* Pick = FishtankPhone::IsPhone() ? TEXT("Tap a spot to swim there") : TEXT("Click a spot to swim there.  Any key stops.");
 		DrawText(Pick, Ink, X, Y - Pad - 34.f * TextScale, GEngine->GetMediumFont(), TextScale);
-	}
-	// 0.3.0: where you're swimming to, when a spot was picked on the big map.
-	const AFishPawn* Traveller = PlayerOwner ? Cast<AFishPawn>(PlayerOwner->GetPawn()) : nullptr;
-	if (Traveller && Traveller->IsTravelling())
-	{
-		const FVector2D Goal = Traveller->GetTravelTarget();
-		MarkAt(EMapMark::Target, FVector(Goal.X, Goal.Y, 0.0));
-	}
-
-	// You: an arrow pointing the way you face.
-	const APawn* Me = PlayerOwner ? PlayerOwner->GetPawn() : nullptr;
-	if (Me && PlayerOwner)
-	{
-		const FVector Loc = Me->GetActorLocation();
-		const FVector2D P = ToScreen(FVector2D(Loc.X, Loc.Y));
-		const float Yaw = FMath::DegreesToRadians(PlayerOwner->GetControlRotation().Yaw);
-		const FVector2D F(-FMath::Cos(Yaw), -FMath::Sin(Yaw)); // screen: up the picture is +Y, left is +X (0.2.7)
-		const FVector2D Side(-F.Y, F.X);
-		const float Len = FMath::Max(Size * 0.035f, 8.f);
-		const FVector2D Tip = P + F * Len, A = P - F * Len * 0.6f + Side * Len * 0.6f, Bk = P - F * Len * 0.6f - Side * Len * 0.6f;
-		const FLinearColor Arrow(1.f, 0.35f, 0.25f, 1.f);
-		const float T = FMath::Max(Size / 180.f, 2.f);
-		DrawLine(Tip.X, Tip.Y, A.X, A.Y, Arrow, T);
-		DrawLine(A.X, A.Y, Bk.X, Bk.Y, Arrow, T);
-		DrawLine(Bk.X, Bk.Y, Tip.X, Tip.Y, Arrow, T);
-		const FString DepthText = FString::Printf(TEXT("Depth %d m"), FMath::RoundToInt(FMath::Max(0.f, -Loc.Z / 100.f)));
-		DrawText(DepthText, Ink, X, Y + Size + Size * 0.04f, GEngine->GetMediumFont(), TextScale * (bLabels ? 1.f : 1.2f));
 	}
 	if (!bLabels)
 	{
@@ -637,36 +746,12 @@ void AFishtankHUD::DrawMarker(EMapMark Kind, const FVector2D& At, float R)
 	}
 }
 
-void AFishtankHUD::DrawLegend(float X, float Y, float Size, float Pad, float TextScale, const TArray<FMapLabel>& Labels)
+FBox2D AFishtankHUD::PlaceLegend(float X, float Y, float Size, float Pad, float TextScale, const TArray<FMapLabel>& Labels)
 {
-	struct FRow
-	{
-		EMapMark Kind;
-		const TCHAR* Text;
-	};
-	static const FRow Rows[] = {
-		{ EMapMark::School, TEXT("School of fish") },
-		{ EMapMark::Shark, TEXT("Shark") },
-		{ EMapMark::Octopus, TEXT("Octopus") },
-		{ EMapMark::Boat, TEXT("Glass-bottom boat") },
-		{ EMapMark::Target, TEXT("Swimming to") },
-	};
 	// 0.3.1: smaller than 0.3.0's, which covered the map's bottom-left quarter and the Beach and Swim-through names.
-	UFont* Font = GEngine->GetSmallFont();
 	const float Ls = TextScale * 0.8f;
-	const float Line = 20.f * Ls;
-	const float R = FMath::Max(Size * 0.008f, 3.f);
-	float W = 0.f;
-	for (const FRow& Row : Rows)
-	{
-		float Tw = 0.f, Th = 0.f;
-		GetTextSize(Row.Text, Tw, Th, Font, Ls);
-		W = FMath::Max(W, Tw);
-	}
-	const int32 Count = static_cast<int32>(UE_ARRAY_COUNT(Rows));
-	const float Margin = 6.f * Ls;
-	const float BoxW = W + 26.f * Ls + 2.f * Margin;
-	const float BoxH = Line * Count + 2.f * Margin;
+	const FVector2D Box = LegendSize(TextScale);
+	const float BoxW = static_cast<float>(Box.X), BoxH = static_cast<float>(Box.Y);
 	// Where the box goes (its top-left corner). Beside the map, to the right of its top, when the screen has room
 	// there; otherwise in whichever corner of the map holds no place name (or the fewest).
 	float Bx = X + Size + Pad + 10.f * Ls, By = Y - Pad;
@@ -682,15 +767,11 @@ void AFishtankHUD::DrawLegend(float X, float Y, float Size, float Pad, float Tex
 		float Best = -1.f;
 		for (const FVector2D& C : Corners)
 		{
+			const FBox2D Here(C, C + FVector2D(BoxW, BoxH));
 			float Covered = 0.f;
 			for (const FMapLabel& L : Labels)
 			{
-				const float Ox = static_cast<float>(FMath::Min(C.X + BoxW, L.C.X + L.W * 0.5f) - FMath::Max(C.X, L.C.X - L.W * 0.5f));
-				const float Oy = static_cast<float>(FMath::Min(C.Y + BoxH, L.C.Y + L.H * 0.5f) - FMath::Max(C.Y, L.C.Y - L.H * 0.5f));
-				if (Ox > 0.f && Oy > 0.f)
-				{
-					Covered += Ox * Oy;
-				}
+				Covered += OverlapArea(Here, FBox2D(L.C - FVector2D(L.W * 0.5f, L.H * 0.5f), L.C + FVector2D(L.W * 0.5f, L.H * 0.5f)));
 			}
 			if (Best < 0.f || Covered < Best)
 			{
@@ -704,13 +785,111 @@ void AFishtankHUD::DrawLegend(float X, float Y, float Size, float Pad, float Tex
 			}
 		}
 	}
-	DrawRect(Panel, Bx, By, BoxW, BoxH);
-	for (int32 i = 0; i < Count; ++i)
+	return FBox2D(FVector2D(Bx, By), FVector2D(Bx + BoxW, By + BoxH));
+}
+
+void AFishtankHUD::DrawLegendAt(const FBox2D& Box, float Size, float TextScale)
+{
+	if (!Box.bIsValid)
+	{
+		return;
+	}
+	static const EMapMark Kinds[NumLegendRows] = { EMapMark::School, EMapMark::Shark, EMapMark::Octopus, EMapMark::Boat, EMapMark::Target };
+	UFont* Font = GEngine->GetSmallFont();
+	const float Ls = TextScale * 0.8f;
+	const float Line = 20.f * Ls;
+	const float R = FMath::Max(Size * 0.008f, 3.f);
+	const float Margin = 6.f * Ls;
+	const float Bx = static_cast<float>(Box.Min.X), By = static_cast<float>(Box.Min.Y);
+	DrawRect(Panel, Bx, By, static_cast<float>(Box.Max.X - Box.Min.X), static_cast<float>(Box.Max.Y - Box.Min.Y));
+	for (int32 i = 0; i < NumLegendRows; ++i)
 	{
 		const float Ry = By + Margin + i * Line;
-		DrawMarker(Rows[i].Kind, FVector2D(Bx + Margin + 8.f * Ls, Ry + Line * 0.5f), R);
-		DrawText(Rows[i].Text, Ink, Bx + Margin + 22.f * Ls, Ry + 2.f * Ls, Font, Ls);
+		DrawMarker(Kinds[i], FVector2D(Bx + Margin + 8.f * Ls, Ry + Line * 0.5f), R);
+		DrawText(LegendText(i), Ink, Bx + Margin + 22.f * Ls, Ry + 2.f * Ls, Font, Ls);
 	}
+}
+
+void AFishtankHUD::PlaceLabels(TArray<FMapLabel>& Labels, const TArray<FBox2D>& Avoid, const FVector2D& Min, const FVector2D& Max, float Margin, float Clear)
+{
+	// Each name's backing, as drawn (DrawMap): Margin beyond the text on each side, half that above and below.
+	auto BoxOf = [Margin](const FMapLabel& L, const FVector2D& C)
+	{
+		return FBox2D(FVector2D(C.X - L.W * 0.5f - Margin, C.Y - L.H * 0.5f - Margin * 0.5f), FVector2D(C.X + L.W * 0.5f + Margin, C.Y + L.H * 0.5f + Margin * 0.5f));
+	};
+	// Kept inside the map.
+	auto Keep = [&Min, &Max, Margin](const FMapLabel& L, FVector2D C)
+	{
+		const float Hw = L.W * 0.5f + Margin, Hh = L.H * 0.5f + Margin * 0.5f;
+		C.X = FMath::Clamp(C.X, Min.X + Hw, FMath::Max(Min.X + Hw, Max.X - Hw));
+		C.Y = FMath::Clamp(C.Y, Min.Y + Hh, FMath::Max(Min.Y + Hh, Max.Y - Hh));
+		return C;
+	};
+	if (LabelPicks.Num() != Labels.Num())
+	{
+		LabelPicks.Init(0, Labels.Num());
+	}
+	TArray<FBox2D> Placed;
+	for (int32 i = 0; i < Labels.Num(); ++i)
+	{
+		FMapLabel& L = Labels[i];
+		// Where it may go, best first: on its spot, then just above, below, right of or left of it (clear of a marker
+		// on the spot), then the corners, then further up or down. The two edge names only slide along their edge.
+		const float Dx = L.W * 0.5f + Margin + Clear, Dy = L.H * 0.5f + Margin * 0.5f + Clear;
+		TArray<FVector2D> Offsets;
+		if (L.bEdge)
+		{
+			for (const float K : { 0.f, 0.35f, -0.35f, 0.7f, -0.7f, 1.05f, -1.05f })
+			{
+				Offsets.Add(FVector2D(K * L.W, 0.0));
+			}
+		}
+		else
+		{
+			const float Kx[] = { 0.f, 0.f, 0.f, 1.f, -1.f, 1.f, -1.f, 1.f, -1.f, 0.f, 0.f };
+			const float Ky[] = { 0.f, -1.f, 1.f, 0.f, 0.f, -1.f, -1.f, 1.f, 1.f, -2.f, 2.f };
+			for (int32 k = 0; k < static_cast<int32>(UE_ARRAY_COUNT(Kx)); ++k)
+			{
+				Offsets.Add(FVector2D(Kx[k] * Dx, Ky[k] * Dy));
+			}
+		}
+		int32 Best = 0;
+		float BestScore = 0.f;
+		bool bAny = false;
+		FVector2D BestC = L.Anchor;
+		for (int32 k = 0; k < Offsets.Num(); ++k)
+		{
+			const FVector2D C = Keep(L, L.Anchor + Offsets[k]);
+			const FBox2D Box = BoxOf(L, C);
+			float Score = 0.f;
+			for (const FBox2D& P : Placed)
+			{
+				Score += 8.f * OverlapArea(Box, P); // another name: worst
+			}
+			for (const FBox2D& A : Avoid)
+			{
+				Score += 6.f * OverlapArea(Box, A); // a marker, the arrow or the legend
+			}
+			// Nearer its spot is better (the edge names have no spot, only a side of the map, so moving costs them less).
+			Score += (L.bEdge ? 0.1f : 0.25f) * L.H * static_cast<float>((C - L.Anchor).Size());
+			if (k == LabelPicks[i])
+			{
+				Score = Score * 0.75f - L.H; // keep last frame's place unless another is clearly better (no flicker)
+			}
+			if (!bAny || Score < BestScore)
+			{
+				bAny = true;
+				BestScore = Score;
+				Best = k;
+				BestC = C;
+			}
+		}
+		LabelPicks[i] = Best;
+		L.C = BestC;
+		Placed.Add(BoxOf(L, L.C));
+	}
+	// Anything still touching is pushed apart, with room for both backings between them.
+	SpreadLabels(Labels, Min, Max, Margin * 2.5f);
 }
 
 void AFishtankHUD::SpreadLabels(TArray<FMapLabel>& Labels, const FVector2D& Min, const FVector2D& Max, float Gap)

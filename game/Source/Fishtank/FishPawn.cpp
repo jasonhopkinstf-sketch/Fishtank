@@ -51,9 +51,11 @@ AFishPawn::AFishPawn()
 
 	Arm = CreateDefaultSubobject<USpringArmComponent>(TEXT("Arm"));
 	Arm->SetupAttachment(Body);
-	Arm->TargetArmLength = 260.f;
-	Arm->SocketOffset = FVector(0.f, 0.f, 45.f);
-	Arm->bUsePawnControlRotation = true;
+	// 0.3.3: the arm is turned in Tick for every view (where you look, plus the view's offset), not by the control
+	// rotation directly, so views 0 and 1 can look at the fish from a three-quarter angle.
+	Arm->TargetArmLength = 115.f;
+	Arm->SocketOffset = FVector(0.f, 0.f, 14.f);
+	Arm->bUsePawnControlRotation = false;
 	Arm->bEnableCameraLag = true;
 	Arm->CameraLagSpeed = 6.f;
 	Arm->bEnableCameraRotationLag = true;
@@ -134,7 +136,9 @@ void AFishPawn::SetBody(UStaticMesh* Mesh, UMaterialInterface* Material, float I
 	BaseSpeed = FMath::Max(Speed * 2.5f, 250.f);
 	Movement->MaxSpeed = BaseSpeed;
 	Body->SetSphereRadius(FMath::Clamp(Length * 0.28f, 8.f, 60.f));
-	ArmLength = FMath::Clamp(Length * 5.f, 180.f, 600.f);
+	// 0.3.3: about 2.3 lengths (was 5), so the fish takes up a fair part of the screen: about 1.15 m for the 50 cm
+	// snapper the player is sized from.
+	ArmLength = FMath::Clamp(Length * 2.3f, 90.f, 400.f);
 	SetView(CameraView); // the camera's distance goes with the fish's size
 	Look->ClearInstances();
 	Look->SetStaticMesh(Mesh);
@@ -172,19 +176,29 @@ void AFishPawn::HoldAt(const FVector& Location, const FRotator& View)
 {
 	bHeld = true;
 	SetActorLocation(Location, false, nullptr, ETeleportType::TeleportPhysics);
+	// 0.3.3: the camera looks exactly along View (so -FTCam shots keep their framing), and in views 0 and 1 the fish
+	// faces a little to the right of it: where you look (the control rotation) is View less the view's offset, and
+	// the camera adds the offset back. The fish, seen from behind and to its left, shows its side.
+	const FRotator Off = ViewOffset(CameraView);
+	const FRotator Control(FMath::Clamp(static_cast<float>(FRotator::NormalizeAxis(View.Pitch - Off.Pitch)), -80.f, 80.f), View.Yaw - Off.Yaw, 0.f);
 	if (AController* C = GetController())
 	{
-		C->SetControlRotation(View);
+		C->SetControlRotation(Control);
 	}
 	Arm->bEnableCameraLag = false;
 	Arm->bEnableCameraRotationLag = false;
 	Movement->StopMovementImmediately();
-	// Face the way the camera looks, as a fish swimming that way would.
-	BodyRot = FRotator(0.f, View.Yaw, 0.f);
+	// Face the way you look, level, as a fish swimming that way would.
+	BodyRot = FRotator(0.f, Control.Yaw, 0.f);
+	if (CameraView <= 1)
+	{
+		Arm->SetWorldRotation(FollowArmRotation(Control));
+	}
 	// 0.3.2: drag steering heads that way too.
-	SteerYaw = static_cast<float>(View.Yaw);
+	SteerYaw = static_cast<float>(Control.Yaw);
 	SteerPitch = 0.f;
 	bSteerReady = true;
+	bHoldZSet = false;
 	Glide = 0.f;
 }
 
@@ -192,37 +206,73 @@ const TCHAR* AFishPawn::ViewName(int32 Index)
 {
 	switch (Index)
 	{
-	case 1: return TEXT("Close behind");
+	case 1: return TEXT("Close up");
 	case 2: return TEXT("Side-on");
 	case 3: return TEXT("Slow orbit");
-	default: return TEXT("Behind");
+	default: return TEXT("Three-quarter");
 	}
+}
+
+float AFishPawn::ViewDistance(int32 View)
+{
+	switch (View)
+	{
+	case 1: return 0.7f;
+	case 2: return 1.35f;
+	case 3: return 1.7f;
+	default: return 1.f;
+	}
+}
+
+FRotator AFishPawn::ViewOffset(int32 View)
+{
+	// Pitch below 0 looks down on the fish; Yaw above 0 puts the camera behind and to the fish's left (the arm points
+	// that much to the right of where you look), the same flank side-on shows.
+	switch (View)
+	{
+	case 0: return FRotator(-14.f, 35.f, 0.f);
+	case 1: return FRotator(-20.f, 22.f, 0.f);
+	default: return FRotator::ZeroRotator;
+	}
+}
+
+FRotator AFishPawn::FollowArmRotation(const FRotator& Control) const
+{
+	const FRotator Off = ViewOffset(CameraView);
+	float Pitch = FMath::Clamp(static_cast<float>(FRotator::NormalizeAxis(Control.Pitch)) + static_cast<float>(Off.Pitch), -80.f, 80.f);
+	// Keep the camera under the surface: near the top it drops toward level with the fish (or below it), rather than
+	// rising out of the water. The surface is about 30 cm above the highest the fish may swim (sea.json's bounds).
+	const float Dist = FMath::Max(Arm->TargetArmLength, 1.f);
+	const float Lift = static_cast<float>(Arm->SocketOffset.Z);
+	const float Room = static_cast<float>(Bounds.Max.Z) + 15.f - static_cast<float>(GetActorLocation().Z) - Lift;
+	const float MinPitch = -FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(Room / Dist, -1.f, 1.f)));
+	Pitch = FMath::Max(Pitch, MinPitch);
+	return FRotator(Pitch, Control.Yaw + Off.Yaw, 0.f);
 }
 
 void AFishPawn::SetView(int32 Index)
 {
 	CameraView = ((Index % NumViews) + NumViews) % NumViews;
-	// Behind and close behind follow where you look (the control rotation), as before. Side-on and the orbit are
-	// turned here each frame instead (see Tick), so they keep their angle to the fish whichever way you look.
-	Arm->bUsePawnControlRotation = CameraView <= 1;
+	// 0.3.3: every view's arm is turned in Tick. The three-quarter view and close up follow where you look (the
+	// control rotation) plus their offset (ViewOffset); side-on and the orbit keep their angle to the fish whichever
+	// way you look. The socket's lift puts the fish a little below the middle of the picture, so you see ahead.
+	Arm->bUsePawnControlRotation = false;
+	const float Dist = ArmLength * ViewDistance(CameraView);
+	Arm->TargetArmLength = Dist;
 	switch (CameraView)
 	{
 	case 1:
-		Arm->TargetArmLength = ArmLength * 0.45f;
-		Arm->SocketOffset = FVector(0.f, 0.f, 20.f);
+		Arm->SocketOffset = FVector(0.f, 0.f, Dist * 0.08f);
 		break;
 	case 2:
-		Arm->TargetArmLength = ArmLength * 0.8f;
-		Arm->SocketOffset = FVector(0.f, 0.f, 10.f);
+		Arm->SocketOffset = FVector(0.f, 0.f, Dist * 0.06f);
 		break;
 	case 3:
-		Arm->TargetArmLength = ArmLength * 1.1f;
-		Arm->SocketOffset = FVector(0.f, 0.f, 10.f);
+		Arm->SocketOffset = FVector(0.f, 0.f, Dist * 0.06f);
 		OrbitYaw = static_cast<float>(BodyRot.Yaw); // start from behind the fish
 		break;
 	default:
-		Arm->TargetArmLength = ArmLength;
-		Arm->SocketOffset = FVector(0.f, 0.f, 45.f);
+		Arm->SocketOffset = FVector(0.f, 0.f, Dist * 0.12f);
 		break;
 	}
 }
@@ -305,6 +355,7 @@ void AFishPawn::LeaveBoat()
 	SteerYaw = Yaw; // 0.3.2: drag steering heads off that way
 	SteerPitch = 0.f;
 	bSteerReady = true;
+	bHoldZSet = false;
 	Glide = 0.f;
 	if (APlayerController* PC = Cast<APlayerController>(GetController()))
 	{
@@ -428,16 +479,18 @@ void AFishPawn::SetTouchDrag(bool bDown, const FVector2D& Drag)
 	TouchDragY = bDown ? static_cast<float>(Drag.Y) : 0.f;
 }
 
-void AFishPawn::SetFakeDrag(const FVector2D& Drag)
+void AFishPawn::SetFakeDrag(const FVector2D& Drag, float Seconds)
 {
 	bFakeDrag = true;
+	bFakeDragLifted = false;
+	FakeDragLeft = Seconds;
 	FakeDragX = static_cast<float>(Drag.X);
 	FakeDragY = static_cast<float>(Drag.Y);
 }
 
 bool AFishPawn::DragNow(float& X, float& Y) const
 {
-	if (bFakeDrag)
+	if (bFakeDrag && !bFakeDragLifted)
 	{
 		X = FakeDragX;
 		Y = FakeDragY;
@@ -495,6 +548,22 @@ void AFishPawn::StepDragSteer(float Dt, APlayerController* PC, float& Turn)
 	{
 		ClimbAxis = KeyClimb;
 	}
+	// 0.3.3: a climb levels off just under the surface, and a dive just above the floor, so the fish doesn't press its
+	// nose into either (the 0.3.2 -FTDrag test climbed to the top and stayed nose up).
+	const FVector P = GetActorLocation();
+	if (ClimbAxis > 0.f)
+	{
+		ClimbAxis *= FMath::Clamp((static_cast<float>(Bounds.Max.Z) - 20.f - static_cast<float>(P.Z)) / 100.f, 0.f, 1.f);
+	}
+	else if (ClimbAxis < 0.f)
+	{
+		float Floor = static_cast<float>(Bounds.Min.Z);
+		if (const FSeaLayout* L = LayoutNow())
+		{
+			Floor = FMath::Max(Floor, L->GroundZ(static_cast<float>(P.X), static_cast<float>(P.Y)));
+		}
+		ClimbAxis *= FMath::Clamp((static_cast<float>(P.Z) - Floor - 60.f) / 100.f, 0.f, 1.f);
+	}
 	Speed = FMath::Max(Speed, KeyFwd);
 	if (Speed > 0.f || TurnAxis != 0.f || ClimbAxis != 0.f)
 	{
@@ -512,7 +581,24 @@ void AFishPawn::StepDragSteer(float Dt, APlayerController* PC, float& Turn)
 	Turn = YawRate / 25.f; // the fish leans into it as for a keyboard turn
 	// Climbing and diving: the nose eases toward up to 35 degrees up or down, and back to level when the drag is
 	// sideways or the finger lifts, so the fish can't end up pointing straight up or down.
-	SteerPitch = FMath::FInterpTo(SteerPitch, ClimbAxis * 35.f, Dt, 2.5f);
+	// 0.3.3: with no climb or dive asked for (a sideways drag, or -FTDrag=dx,0), the fish holds its depth: once the
+	// nose is back to level it keeps that depth, nudging up or down a little (12 degrees at most) when a rock or the
+	// floor has pushed it off.
+	float WantPitch = ClimbAxis * 35.f;
+	if (ClimbAxis != 0.f)
+	{
+		bHoldZSet = false;
+	}
+	else if (bHoldZSet)
+	{
+		WantPitch = FMath::Clamp((HoldZ - static_cast<float>(P.Z)) * 0.15f, -12.f, 12.f);
+	}
+	else if (FMath::Abs(SteerPitch) < 2.f)
+	{
+		HoldZ = static_cast<float>(P.Z);
+		bHoldZSet = true;
+	}
+	SteerPitch = FMath::FInterpTo(SteerPitch, WantPitch, Dt, 2.5f);
 	// Swim the way it heads. When the finger lifts, the swim fades out over about a second (quickly at first, as
 	// water slows a fish), so it glides to a stop. Deceleration is raised so the speed can follow the fade.
 	const bool bBoost = PC->IsInputKeyDown(EKeys::LeftShift) || PC->IsInputKeyDown(EKeys::RightShift);
@@ -534,9 +620,10 @@ void AFishPawn::StepDragSteer(float Dt, APlayerController* PC, float& Turn)
 	{
 		AddMovementInput(Heading.Vector(), Go);
 	}
-	// The camera follows behind by itself: it eases round to the way the fish heads, looking a little down on it
-	// (and half as far up or down as the fish is climbing or diving). Side-on and the orbit (View) turn themselves.
-	FRotator View = FMath::RInterpTo(PC->GetControlRotation(), FRotator(SteerPitch * 0.5f - 12.f, SteerYaw, 0.f), Dt, 3.f);
+	// The camera follows behind by itself: it eases round to the way the fish heads, tipping half as far up or down as
+	// the fish is climbing or diving. 0.3.3: the look down on the fish, and the camera's place behind and to the left,
+	// come from the view (ViewOffset), so the fish's side shows. Side-on and the orbit (View) turn themselves.
+	FRotator View = FMath::RInterpTo(PC->GetControlRotation(), FRotator(SteerPitch * 0.5f, SteerYaw, 0.f), Dt, 3.f);
 	View.Roll = 0.f;
 	PC->SetControlRotation(View);
 }
@@ -591,6 +678,12 @@ void AFishPawn::Tick(float Dt)
 		{
 			NextView();
 		}
+	}
+	// 0.3.3 -FTDragFor: the held test drag lets go after that many seconds.
+	if (bFakeDrag && !bFakeDragLifted && FakeDragLeft > 0.f && !bHeld)
+	{
+		FakeDragLeft -= Dt;
+		bFakeDragLifted = FakeDragLeft <= 0.f;
 	}
 	if (PC && !bHeld && UsesDragSteer())
 	{
@@ -650,6 +743,7 @@ void AFishPawn::Tick(float Dt)
 			SteerYaw = static_cast<float>(PC->GetControlRotation().Yaw);
 			SteerPitch = 0.f;
 			bSteerReady = true;
+			bHoldZSet = false;
 		}
 	}
 
@@ -676,9 +770,14 @@ void AFishPawn::Tick(float Dt)
 		HeroBody->SetWorldRotation(Pose);
 		HeroFins->SetWorldRotation(Pose);
 	}
+	// 0.3.3: the three-quarter view and close up: where you look, plus the view's offset (FollowArmRotation).
 	// 0.3.0: side-on looks at the fish's left flank, a little from above; the orbit circles it slowly (about 30
-	// seconds round). The arm's rotation lag smooths both as the fish turns.
-	if (CameraView == 2)
+	// seconds round). The arm's rotation lag smooths all of them as the fish turns.
+	if (CameraView <= 1)
+	{
+		Arm->SetWorldRotation(FollowArmRotation(PC ? PC->GetControlRotation() : FRotator(0.f, BodyRot.Yaw, 0.f)));
+	}
+	else if (CameraView == 2)
 	{
 		Arm->SetWorldRotation(FRotator(-10.f, BodyRot.Yaw + 90.f, 0.f));
 	}

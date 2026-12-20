@@ -79,7 +79,7 @@ private:
 	FRotator ShotView = FRotator::ZeroRotator;
 	bool bShotCam = false;
 	bool bShotHud = false; // -FTHud: keep the controls and map in the screenshot (0.2.0)
-	// 0.3.0, for screenshots of the new round: -FTView=N starts in camera view N (0 behind, 1 close behind, 2 side-on,
+	// 0.3.0, for screenshots of the new round: -FTView=N starts in camera view N (0.3.3: 0 three-quarter, 1 close up, 2 side-on,
 	// 3 slow orbit), -FTBoat starts aboard the glass-bottom boat, and -FTMapGo=x,y (metres, as in sea.json) starts a
 	// trip to that spot as if it was picked on the big map. With -FTCam the trip starts from the -FTCam spot.
 	int32 StartView = -1;
@@ -90,6 +90,7 @@ private:
 	// 0.3.2: -FTDrag=dx,dy, a phone drag held all the time (screen heights), from the -FTCam spot if there is one.
 	bool bStartDrag = false;
 	FVector2D StartDrag = FVector2D::ZeroVector;
+	float StartDragFor = 0.f; // 0.3.3: -FTDragFor=seconds, how long the -FTDrag drag is held (0: for ever)
 	bool bStartDone = false;
 	// 0.1.9: parts of the water's look switched off for a test shot, to find which part looks different once packaged:
 	// -FTOff=fog,volfog,sky,fill,caustics,dome,surface,lumen,post,fixedexposure (any of them, comma-separated).
