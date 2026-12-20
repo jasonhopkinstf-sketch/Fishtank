@@ -4,7 +4,7 @@
 
 - A 240 x 220 m swimmable area (floor modelled 300 x 255 m) shaped like Matheson Bay, as a made-up warm-water bay.
 - Sand shallows from the beach, rocky points east and west with boulders, weed and urchins.
-- A sandy lagoon 10 to 15 m deep with rock bommies, a small arch and a swim-through tunnel at the foot of the east point.
+- A sandy lagoon 10 to 15 m deep with rock bommies, a small arch and a swim-through tunnel at the foot of the west point. (0.3.1: earlier notes had east and west the wrong way round. With north out to sea and up the map, -x in sea.json is east, because Unreal's axes are left-handed.)
 - An outer reef across the bay with a channel through it, coral gardens on top (reef tops about 8 m down), crayfish under its edge, and an arch just outside it.
 - Outside the reef: sand sloping to about 30 m, a wrecked wooden scow lying on its side, and a pinnacle rising to 12 m.
 - A drop-off from about 31 m to 50 m, clad in rock, sea fans and sponges, where the larger sharks cruise.

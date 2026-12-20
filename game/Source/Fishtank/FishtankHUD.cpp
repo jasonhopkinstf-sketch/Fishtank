@@ -309,7 +309,9 @@ void AFishtankHUD::MakeMapPicture(const FSeaLayout& Layout)
 		{
 			// Out to sea is up the picture. 0.2.7: world X runs right to left, so the map is the sea seen from
 			// above and not its mirror image (Unreal's Y axis points the other way to a map's); before this, turning
-			// left turned the map's arrow right.
+			// left turned the map's arrow right. 0.3.1: so up the picture is north (out to sea), left is west (+X) and
+			// right is east (-X). That is the world as you swim it: Unreal's axes are left-handed, so facing out to sea
+			// (+Y), +X is on your left. sea.json had called -X west; its words are fixed, the map was right.
 			const float X = FMath::Lerp(MapArea.Max.X, MapArea.Min.X, (Col + 0.5f) / N);
 			const float Y = FMath::Lerp(MapArea.Max.Y, MapArea.Min.Y, (Row + 0.5f) / N);
 			const float Bed = Layout.SeabedZ(X, Y), Top = Layout.GroundZ(X, Y);
