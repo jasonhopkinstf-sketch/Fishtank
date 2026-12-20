@@ -897,7 +897,15 @@ namespace SeaShapes
 	FSeaMesh Coral(ECoral Kind, float Size, const FLinearColor& Colour, int32 Seed)
 	{
 		FSeaMesh M;
-		const FLinearColor Tip = FLinearColor(FMath::Min(Colour.R * 1.4f + 0.1f, 1.f), FMath::Min(Colour.G * 1.4f + 0.1f, 1.f), FMath::Min(Colour.B * 1.4f + 0.1f, 1.f));
+		// 0.3.3: the tips are a brighter, still saturated version of the colour (they were lifted towards white, which
+		// read as pastel), and the bases and undersides are deeper (Deep), so each piece has shape and depth.
+		const FLinearColor Tip = FLinearColor(FMath::Min(Colour.R * 1.45f + 0.03f, 1.f), FMath::Min(Colour.G * 1.45f + 0.03f, 1.f), FMath::Min(Colour.B * 1.45f + 0.03f, 1.f));
+		const FLinearColor Deep = Shade(Colour, 0.42f);
+		// From the base (0) through the colour (0.5) to the tip (1).
+		auto Grade = [&Colour, &Tip, &Deep](float t)
+		{
+			return t < 0.5f ? FMath::Lerp(Deep, Colour, t * 2.f) : FMath::Lerp(Colour, Tip, t * 2.f - 1.f);
+		};
 		switch (Kind)
 		{
 		case ECoral::Branch:
@@ -910,8 +918,8 @@ namespace SeaShapes
 			{
 				const FBranch Br = Todo.Pop(EAllowShrinking::No);
 				const FVector3f To = Br.From + Br.Dir * Br.Len;
-				const float t0 = Br.Depth / 4.f, t1 = (Br.Depth + 1) / 4.f;
-				Tube(M, Br.From, To, Br.R, Br.R * 0.72f, 6, FMath::Lerp(Colour, Tip, t0), FMath::Lerp(Colour, Tip, t1));
+				const float t0 = Br.Depth / 5.f, t1 = (Br.Depth + 1) / 5.f;
+				Tube(M, Br.From, To, Br.R, Br.R * 0.72f, 6, Grade(t0), Grade(t1));
 				++Count;
 				if (Br.Depth < 4)
 				{
@@ -935,7 +943,7 @@ namespace SeaShapes
 		}
 		case ECoral::Table:
 		{
-			Tube(M, FVector3f::ZeroVector, FVector3f(0.f, 0.f, Size * 0.28f), Size * 0.07f, Size * 0.05f, 8, Shade(Colour, 0.7f), Colour);
+			Tube(M, FVector3f::ZeroVector, FVector3f(0.f, 0.f, Size * 0.28f), Size * 0.07f, Size * 0.05f, 8, Deep, Shade(Colour, 0.7f));
 			const int32 Rings = 10, Round = 36;
 			for (int32 Face = 0; Face < 2; ++Face)
 			{
@@ -947,7 +955,7 @@ namespace SeaShapes
 						const float a = 2.f * PI * s / Round;
 						const float Rad = Size * 0.5f * r / Rings * (1.f + 0.12f * Fbm(FVector3f(FMath::Cos(a), FMath::Sin(a), 0.f) * 2.f, 3, Seed));
 						const float Z = Size * 0.28f + Size * 0.06f * (r / static_cast<float>(Rings)) * (r / static_cast<float>(Rings)) + (Face == 0 ? 3.f : -3.f);
-						M.Add(FVector3f(FMath::Cos(a) * Rad, FMath::Sin(a) * Rad, Z), FVector2f::ZeroVector, Face == 0 ? FMath::Lerp(Colour, Tip, static_cast<float>(r) / Rings) : Shade(Colour, 0.6f));
+						M.Add(FVector3f(FMath::Cos(a) * Rad, FMath::Sin(a) * Rad, Z), FVector2f::ZeroVector, Face == 0 ? Grade(0.3f + 0.7f * r / Rings) : Shade(Colour, 0.35f));
 					}
 				}
 				for (int32 r = 0; r < Rings; ++r)
@@ -977,7 +985,7 @@ namespace SeaShapes
 			{
 				// Winding grooves.
 				const float g = Ridged(M.P[v] / (Size * 0.08f), 2, Seed);
-				M.C[v] = FMath::Lerp(Shade(Colour, 0.55f), Tip, FMath::SmoothStep(0.55f, 0.85f, g));
+				M.C[v] = FMath::Lerp(Deep, Tip, FMath::SmoothStep(0.5f, 0.85f, g));
 			}
 			break;
 		}
@@ -1017,7 +1025,7 @@ namespace SeaShapes
 			M = Rock(FVector3f(Size * 0.22f, Size * 0.22f, Size * 0.12f), Seed, 0.05f, 2);
 			for (FLinearColor& Col : M.C)
 			{
-				Col = Shade(Colour, 0.6f);
+				Col = Deep;
 			}
 			const int32 Arms = 48;
 			for (int32 k = 0; k < Arms; ++k)
@@ -1039,7 +1047,7 @@ namespace SeaShapes
 				const FVector3f Base(FMath::Cos(a) * Size * 0.12f, FMath::Sin(a) * Size * 0.12f, 0.f);
 				const float H = Size * (0.4f + 0.6f * Rand(k + 10, Seed));
 				const FVector3f Lean(FMath::Cos(a) * H * 0.15f, FMath::Sin(a) * H * 0.15f, H);
-				Tube(M, Base, Base + Lean, Size * 0.07f, Size * 0.09f, 10, Shade(Colour, 0.7f), Colour, Rand(k, Seed), 0.f, 0.15f);
+				Tube(M, Base, Base + Lean, Size * 0.07f, Size * 0.09f, 10, Deep, Tip, Rand(k, Seed), 0.f, 0.15f);
 			}
 			break;
 		}
@@ -1049,7 +1057,8 @@ namespace SeaShapes
 			for (int32 v = 0; v < M.Num(); ++v)
 			{
 				M.P[v].Z += Size * 0.25f;
-				M.C[v] = FMath::Lerp(Shade(Colour, 0.75f), Tip, 0.3f * (1.f + Fbm(M.P[v] / (Size * 0.1f), 2, Seed)));
+				// Deeper low down, the colour higher up, the tip colour in the pores' rims.
+				M.C[v] = FMath::Lerp(Grade(FMath::Clamp(M.P[v].Z / (Size * 0.9f), 0.f, 0.5f)), Tip, 0.3f * (1.f + Fbm(M.P[v] / (Size * 0.1f), 2, Seed)));
 				M.UV[v] = FVector2f(0.f, 0.f);
 			}
 			break;

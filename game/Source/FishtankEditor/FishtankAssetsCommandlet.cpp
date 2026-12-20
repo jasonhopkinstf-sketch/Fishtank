@@ -301,14 +301,19 @@ return o * h * h * 60.0;
 	// Outputs: base colour, and Glow.
 	// 0.3.1: also Sub, the colour of light coming through a thin part (used by the swaying life, whose material is
 	// lit as foliage: anemones, fans and weed glow with the light behind them).
+	// 0.3.3: the coral looked like flat pastel toys. Now it is more saturated, its deep bases and undersides (painted
+	// darker by SeaShapes::Coral) are pushed deeper and its bright tips kept bright, so each piece has depth; the tips
+	// are lit a little from within in the shallows too, as sunlit growing tips glow. Light through thin parts (Sub) is
+	// the coral's own colour, weaker than before: it was lifted towards white, which made fans and anemones look pale.
 	const TCHAR* LifeColourCode = TEXT(R"(
 float3 c = Col.rgb;
 float grey = dot(c, float3(0.3, 0.59, 0.11));
-c = saturate(lerp(grey.xxx, c, 1.35) * 1.12);
+c = saturate(lerp(grey.xxx, c, 1.6));
+c = saturate(pow(c, 1.2) * 1.2);
 float depth = max(-Pos.z / 100.0, 0.0);
-float bright = saturate((max(c.r, max(c.g, c.b)) - 0.5) * 2.0);
-Glow = c * bright * (0.04 + 0.3 * smoothstep(8.0, 30.0, depth));
-Sub = saturate(c * 1.2 + 0.05) * exp(-depth / 38.0);
+float bright = saturate((max(c.r, max(c.g, c.b)) - 0.55) * 2.5);
+Glow = c * bright * (0.1 * exp(-depth / 25.0) + 0.3 * smoothstep(8.0, 30.0, depth));
+Sub = c * 0.6 * exp(-depth / 38.0);
 return c;
 )");
 
