@@ -52,7 +52,7 @@ AFishPawn::AFishPawn()
 	Arm = CreateDefaultSubobject<USpringArmComponent>(TEXT("Arm"));
 	Arm->SetupAttachment(Body);
 	// 0.3.3: the arm is turned in Tick for every view (where you look, plus the view's offset), not by the control
-	// rotation directly, so views 0 and 1 can look at the fish from a three-quarter angle.
+	// rotation directly, so views 0 and 1 can look down on the fish from behind (ViewOffset).
 	Arm->TargetArmLength = 115.f;
 	Arm->SocketOffset = FVector(0.f, 0.f, 14.f);
 	Arm->bUsePawnControlRotation = false;
@@ -176,9 +176,9 @@ void AFishPawn::HoldAt(const FVector& Location, const FRotator& View)
 {
 	bHeld = true;
 	SetActorLocation(Location, false, nullptr, ETeleportType::TeleportPhysics);
-	// 0.3.3: the camera looks exactly along View (so -FTCam shots keep their framing), and in views 0 and 1 the fish
-	// faces a little to the right of it: where you look (the control rotation) is View less the view's offset, and
-	// the camera adds the offset back. The fish, seen from behind and to its left, shows its side.
+	// 0.3.3: the camera looks exactly along View (so -FTCam shots keep their framing): where you look (the control
+	// rotation) is View less the view's offset, and the camera adds the offset back. 0.3.4: views 0 and 1 have no yaw
+	// offset, so the fish faces the way the camera looks.
 	const FRotator Off = ViewOffset(CameraView);
 	const FRotator Control(FMath::Clamp(static_cast<float>(FRotator::NormalizeAxis(View.Pitch - Off.Pitch)), -80.f, 80.f), View.Yaw - Off.Yaw, 0.f);
 	if (AController* C = GetController())
@@ -209,7 +209,7 @@ const TCHAR* AFishPawn::ViewName(int32 Index)
 	case 1: return TEXT("Close up");
 	case 2: return TEXT("Side-on");
 	case 3: return TEXT("Slow orbit");
-	default: return TEXT("Three-quarter");
+	default: return TEXT("Behind");
 	}
 }
 
@@ -226,14 +226,14 @@ float AFishPawn::ViewDistance(int32 View)
 
 FRotator AFishPawn::ViewOffset(int32 View)
 {
-	// Pitch below 0 looks down on the fish; Yaw above 0 puts the camera behind and to the fish's left (the arm points
-	// that much to the right of where you look), the same flank side-on shows.
+	// Pitch below 0 looks down on the fish. Yaw is 0: the camera sits straight behind the fish and looks the way it
+	// swims. 0.3.4 fix: the 0.3.3 three-quarter angle (35 degrees round, 38 close up) aimed the camera that far right
+	// of the swim, so the fish always headed off toward the left of the screen and swimming seemed to pull left.
+	// Side-on and the orbit still show the fish's flank.
 	switch (View)
 	{
-	case 0: return FRotator(-14.f, 35.f, 0.f);
-	// 0.3.4: close up is the three-quarter view, nearer (it was 20 degrees down and 22 round, and showed mostly the
-	// fish's back).
-	case 1: return FRotator(-10.f, 38.f, 0.f);
+	case 0: return FRotator(-16.f, 0.f, 0.f);
+	case 1: return FRotator(-12.f, 0.f, 0.f);
 	default: return FRotator::ZeroRotator;
 	}
 }
@@ -323,7 +323,7 @@ void AFishPawn::ReefScores(float& CameraLeft, float& CameraRight) const
 void AFishPawn::SetView(int32 Index)
 {
 	CameraView = ((Index % NumViews) + NumViews) % NumViews;
-	// 0.3.3: every view's arm is turned in Tick. The three-quarter view and close up follow where you look (the
+	// 0.3.3: every view's arm is turned in Tick. Behind and close up follow where you look (the
 	// control rotation) plus their offset (ViewOffset); side-on and the orbit keep their angle to the fish whichever
 	// way you look. The socket's lift puts the fish a little below the middle of the picture, so you see ahead.
 	Arm->bUsePawnControlRotation = false;
@@ -700,8 +700,8 @@ void AFishPawn::StepDragSteer(float Dt, APlayerController* PC, float& Turn)
 		AddMovementInput(Heading.Vector(), Go);
 	}
 	// The camera follows behind by itself: it eases round to the way the fish heads, tipping half as far up or down as
-	// the fish is climbing or diving. 0.3.3: the look down on the fish, and the camera's place behind and to the left,
-	// come from the view (ViewOffset), so the fish's side shows. Side-on and the orbit (View) turn themselves.
+	// the fish is climbing or diving. The look down on the fish comes from the view (ViewOffset); 0.3.4: the camera
+	// stays straight behind. Side-on and the orbit (View) turn themselves.
 	FRotator View = FMath::RInterpTo(PC->GetControlRotation(), FRotator(SteerPitch * 0.5f, SteerYaw, 0.f), Dt, 3.f);
 	View.Roll = 0.f;
 	PC->SetControlRotation(View);
@@ -849,7 +849,7 @@ void AFishPawn::Tick(float Dt)
 		HeroBody->SetWorldRotation(Pose);
 		HeroFins->SetWorldRotation(Pose);
 	}
-	// 0.3.3: the three-quarter view and close up: where you look, plus the view's offset (FollowArmRotation).
+	// 0.3.3: behind and close up: where you look, plus the view's offset (FollowArmRotation).
 	// 0.3.0: side-on looks at the fish's flank, a little from above; the orbit circles it slowly (0.3.4: swings along one
 	// side). The arm's rotation lag smooths all of them as the fish turns.
 	FRotator ArmRot = FRotator(0.f, BodyRot.Yaw, 0.f);

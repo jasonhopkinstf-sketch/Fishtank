@@ -3,7 +3,7 @@
 # Positions are in metres as in sea.json (x across the bay, y out to sea, z up from the surface).
 # The game holds still, takes the picture after 8 seconds and closes itself.
 # -Hud (0.2.0) keeps the controls and map in the picture. -Off fog,sky (0.1.9) switches parts of the water's look off for a test shot; see Tools\colour-check.ps1.
-# 0.3.0: -View 0..3 starts in that camera view (0.3.3: three-quarter, close up, side-on, slow orbit), -Boat starts aboard the
+# 0.3.0: -View 0..3 starts in that camera view (0.3.4: behind, close up, side-on, slow orbit), -Boat starts aboard the
 # glass-bottom boat, and -MapGo "x,y" (metres) starts a trip there from -At, as if picked on the big map.
 # 0.3.1: -Map starts with the big map open (it turns on -Hud, since the map is part of the HUD).
 # 0.3.2: -Drag "dx,dy" swims from -At as if a finger were held dragged that far on a phone (screen heights, x right,
