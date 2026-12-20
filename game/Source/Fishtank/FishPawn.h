@@ -61,7 +61,12 @@ public:
 	/** Where it is swimming to (cm), while IsTravelling. */
 	FVector2D GetTravelTarget() const { return TravelGoal; }
 
-	/** 0.3.0 camera views: 0 behind (as before), 1 close behind, 2 side-on, 3 a slow orbit. V (or the View tap) cycles. */
+	/**
+	 * 0.3.0 camera views: 0 behind, 1 close behind, 2 side-on, 3 a slow orbit. V (or the View tap) cycles.
+	 * 0.3.3: 0 (now "Three-quarter") and 1 ("Close up") sit a little above and to the fish's left, looking at it from
+	 * about a three-quarter angle, so its patterned side shows (from straight behind a slim fish was only a sliver).
+	 * All four are closer, so the fish fills more of the screen.
+	 */
 	static constexpr int32 NumViews = 4;
 	void SetView(int32 Index);
 	void NextView() { SetView(CameraView + 1); }
@@ -119,6 +124,14 @@ private:
 	bool DragNow(float& X, float& Y) const;
 	/** 0.3.2: a drag's part along one way, from -1 to 1, past the dead zone and full at SteerFull. */
 	static float DragAxis(float V);
+	/** 0.3.3: how far the camera is from the fish in view View, as a share of ArmLength. */
+	static float ViewDistance(int32 View);
+	/** 0.3.3: views 0 and 1 look at the fish this much down (Pitch, degrees, below 0) and round to its left (Yaw) from
+	 *  where you look (the control rotation); other views 0. */
+	static FRotator ViewOffset(int32 View);
+	/** 0.3.3: the camera arm's turn for views 0 and 1: where you look plus the view's offset, kept so the camera stays
+	 *  under the surface. */
+	FRotator FollowArmRotation(const FRotator& Control) const;
 
 	UPROPERTY(VisibleAnywhere)
 	TObjectPtr<USphereComponent> Body;
@@ -153,7 +166,7 @@ private:
 
 	// 0.3.0 camera views.
 	int32 CameraView = 0;
-	float ArmLength = 260.f; // the behind view's distance, from the fish's size
+	float ArmLength = 115.f; // the behind view's distance, from the fish's size (0.3.3: closer; was 5 lengths)
 	float OrbitYaw = 0.f;    // the slow orbit's way round, degrees
 
 	// 0.3.0 the glass-bottom boat.
