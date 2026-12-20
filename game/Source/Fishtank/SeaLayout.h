@@ -22,6 +22,9 @@ struct FSeaPiece
 	float CullDistance = 0.f;
 	bool bPhoneExtra = false;
 	bool bOptional = false;
+	// 0.3.4: for a phone-extra piece of small coral (not the big, shadow-casting kind), the distance (cm) within which a
+	// phone still draws it; 0 leaves it out on a phone. So a phone keeps the reef round you full and thins it far off.
+	float PhoneNearCull = 0.f;
 	FSeaMesh Mesh;
 };
 
@@ -101,6 +104,12 @@ public:
 	 * "phoneKeep" in sea.json sets its own (1 keeps all of it on a phone).
 	 */
 	static constexpr int32 PhoneCoralKeep = 3;
+	/**
+	 * 0.3.4: a phone dropped the ...More_ pieces everywhere, so its start view lost most of the small coral on the rocks
+	 * close by. Now it keeps the small ones (Coral and Soft, not Reef) but draws them only while their cell's middle
+	 * is within this distance (cm): the coral round you is as full as on a PC and only the far reef is thinned.
+	 */
+	static constexpr float PhoneNearCoral = 3200.f;
 	/**
 	 * 0.3.1: coral is cut into pieces by square cells this wide (cm), and by kind: Reef_ (hard coral at least
 	 * BigCoral across, casting shadows), Coral_ (smaller hard coral, no shadow) and Soft_ (what sways, no shadow),

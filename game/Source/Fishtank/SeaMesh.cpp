@@ -346,8 +346,18 @@ namespace SeaShapes
 		const FVector3f D = Dir.GetSafeNormal(UE_SMALL_NUMBER, FVector3f::UpVector);
 		const FVector3f Offset(Rand(1, Seed) * 50.f, Rand(2, Seed) * 50.f, Rand(3, Seed) * 50.f);
 		// Larger rocks get more, finer breaks: the noise is in metres of rock, not fractions of it.
-		const float Scale = FMath::Max(Radii.X, FMath::Max(Radii.Y, Radii.Z)) / 100.f;
-		const FVector3f Q = D * (1.2f + 0.25f * Scale) + Offset;
+		const float Largest = FMath::Max(Radii.X, FMath::Max(Radii.Y, Radii.Z));
+		const float Scale = Largest / 100.f;
+		// 0.3.4: tall, narrow rocks (the outcrops and pinnacles) were sharp faceted spikes: the noise was laid on the
+		// sphere of directions, so on a rock three times taller than wide every lump was stretched into a vertical
+		// ridge, and it pushed out along the stretched radius, so the top grew a spike as long as a third of the rock's
+		// height. Tall is 0 for an ordinary rock (no change) and 1 for one more than about twice as tall as wide; for
+		// those the noise follows the rock's own proportions (round lumps), pushes out across the surface by at most
+		// a share of the narrow width, has fewer sharp breaks and more broad lumps, and the top is a blunt dome.
+		const float Narrow = FMath::Max(FMath::Min(Radii.X, Radii.Y), 1.f);
+		const float Tall = FMath::Clamp((Radii.Z / Narrow - 1.15f) / 0.85f, 0.f, 1.f);
+		const FVector3f Shape = Radii / FMath::Max(Largest, 1.f);
+		const FVector3f Q = FMath::Lerp(D, D * Shape, Tall) * (1.2f + 0.25f * Scale) + Offset;
 		// 0.3.3: no noise finer than the triangles can show (it read as facets and spikes): one octave fewer for each
 		// step less detail, and the sharp breaks are gentler on small, coarsely cut rocks.
 		const int32 Detail1 = FMath::Clamp(Detail, 1, 6);
@@ -357,9 +367,24 @@ namespace SeaShapes
 		// (the step was a crease in the light).
 		const float Band = FMath::Frac(D.Z * (2.f + Rand(4, Seed) * 3.f));
 		const float Shelf = -0.04f * FMath::Exp(-FMath::Square((Band - 0.07f) / 0.06f));
-		float r = 1.f + Roughness * (0.7f * Lumps + (Detail1 >= 4 ? 0.55f : 0.4f) * Breaks) + Shelf * Roughness;
+		const float LumpW = 0.7f + 0.25f * Tall;
+		const float BreakW = (Detail1 >= 4 ? 0.55f : 0.4f) * (1.f - 0.75f * Tall);
+		float r = 1.f + Roughness * (LumpW * Lumps + BreakW * Breaks) + Shelf * Roughness;
 		r = FMath::Max(r, 0.35f);
 		FVector3f Pos = D * Radii * r;
+		if (Tall > 0.f)
+		{
+			// Out across the surface (along the smooth shape's normal) by up to about the narrow radius times the
+			// noise, and a blunter, rounder top.
+			const FVector3f Smooth = D * Radii;
+			const FVector3f Across = (D / Radii).GetSafeNormal(UE_SMALL_NUMBER, D);
+			FVector3f Lumpy = Smooth + Across * ((r - 1.f) * Narrow * 1.1f);
+			const float Dome = 1.f + 0.3f * FMath::SmoothStep(0.25f, 0.9f, D.Z);
+			Lumpy.X *= Dome;
+			Lumpy.Y *= Dome;
+			Lumpy.Z *= 1.f - 0.06f * FMath::SmoothStep(0.5f, 1.f, D.Z);
+			Pos = FMath::Lerp(Pos, Lumpy, Tall);
+		}
 		if (Undercut > 0.f)
 		{
 			// Pulled in below the middle and a little wider just above it: a ledge with a hollow under it.
@@ -382,8 +407,10 @@ namespace SeaShapes
 			M.UV[v] = FVector2f::ZeroVector;
 		}
 		M.ComputeNormals();
-		// 0.3.3: rougher rock is softened more in the light, so it reads as worn stone, not cut facets.
-		M.SmoothNormals(Roughness >= 0.3f ? 2 : 1);
+		// 0.3.3: rougher rock is softened more in the light, so it reads as worn stone, not cut facets. 0.3.4: tall
+		// outcrops one pass more, so they read as rounded lumps.
+		const bool bTall = Radii.Z > 1.6f * FMath::Max(FMath::Min(Radii.X, Radii.Y), 1.f);
+		M.SmoothNormals((Roughness >= 0.3f ? 2 : 1) + (bTall ? 1 : 0));
 		return M;
 	}
 
@@ -1333,6 +1360,39 @@ namespace SeaShapes
 				M.C[v] = FMath::Lerp(Grade(FMath::Clamp(M.P[v].Z / (Size * 0.9f), 0.f, 0.5f)), Tip, 0.3f * (1.f + Fbm(M.P[v] / (Size * 0.1f), 2, Seed)));
 				M.C[v] = FMath::Lerp(M.C[v], Shade(Deep, 0.3f), FMath::SmoothStep(0.75f, 0.95f, Up));
 				M.UV[v] = FVector2f(0.f, 0.f);
+			}
+			break;
+		}
+		case ECoral::Grass:
+		{
+			// 0.3.4: a tuft of sea grass for the open sand: thin bent blades, each a narrow ribbon of a few quads, so a
+			// patch costs a few dozen triangles. Swaying from nothing at the root to most at the tip.
+			const int32 Blades = 9 + FMath::FloorToInt(Rand(1, Seed) * 6.f);
+			for (int32 k = 0; k < Blades; ++k)
+			{
+				const float a = 2.f * PI * Rand(k + 10, Seed);
+				const FVector3f Out(FMath::Cos(a), FMath::Sin(a), 0.f);
+				const FVector3f Root = Out * Size * 0.12f * FMath::Sqrt(Rand(k + 20, Seed));
+				const float H = Size * (0.55f + 0.45f * Rand(k + 30, Seed));
+				const float Lean = 0.15f + 0.45f * Rand(k + 40, Seed);
+				const FVector3f Across = Turned(FVector3f(-Out.Y, Out.X, 0.f), FVector3f::UpVector, 0.6f * (Rand(k + 50, Seed) - 0.5f));
+				const float W0 = Size * (0.025f + 0.015f * Rand(k + 60, Seed));
+				const int32 Steps = 3;
+				const int32 First = M.Num();
+				for (int32 i = 0; i <= Steps; ++i)
+				{
+					const float t = static_cast<float>(i) / Steps;
+					// Up first, then bending out more towards the tip.
+					const FVector3f C = Root + FVector3f::UpVector * (H * t) + Out * (H * Lean * t * t);
+					const float W = W0 * (1.f - 0.85f * t);
+					const FLinearColor Col = Grade(0.25f + 0.75f * t);
+					M.Add(C - Across * W, FVector2f(Rand(k, Seed), t), Col);
+					M.Add(C + Across * W, FVector2f(Rand(k, Seed), t), Col);
+				}
+				for (int32 i = 0; i < Steps; ++i)
+				{
+					M.Quad(First + i * 2, First + i * 2 + 1, First + i * 2 + 3, First + i * 2 + 2);
+				}
 			}
 			break;
 		}

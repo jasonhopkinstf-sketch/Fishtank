@@ -143,6 +143,11 @@ namespace
 	//   than others), and its colour changes from patch to patch and rock to rock: pink, magenta, purple or red;
 	// - green-gold turf on lit tops, sponge on the sides in orange, lemon, red or violet, and small pale polyp dots;
 	// - cracks and undersides are darker, so the rock has depth.
+	// 0.3.4: the crust still read as paint splashes (the 21 December shots): blotches half a metre or more across, with
+	// hard edges, in saturated pink, purple and blue-violet on every rock. Now it is a soft skin of muted rose, mauve
+	// and coral pink that settles on the tops and shoulders and thins down the sides (following the rock's shape),
+	// mottled at 10 to 25 cm with pale margins; the stone underneath has six warm tones and faint strata; the violet
+	// sponge is gone and cracks are shaded more gently.
 	// Octaves of value noise: about 18 m, 4.5 m, 0.7 m, 23 cm and 9 cm.
 	const TCHAR* RockCode = TEXT(R"(
 float3 p = Pos / 100.0;
@@ -179,45 +184,61 @@ float grit = nz[4];
 float up = saturate(Nrm.z * 0.5 + 0.5);
 float depth = max(-p.z, 0.0);
 float shallow = saturate((30.0 - depth) / 20.0);
-// Stone: rust-brown, sandstone, ochre or rosy limestone from rock to rock, warmer and paler patches across each.
-float3 rust = float3(0.56, 0.31, 0.2);
-float3 sandstone = float3(0.66, 0.5, 0.33);
-float3 ochre = float3(0.74, 0.48, 0.2);
-float3 rosy = float3(0.72, 0.56, 0.48);
-float3 stone = lerp(rust, sandstone, smoothstep(0.28, 0.42, region));
-stone = lerp(stone, ochre, smoothstep(0.45, 0.58, region));
-stone = lerp(stone, rosy, smoothstep(0.6, 0.72, region));
-stone = lerp(stone, stone * float3(1.1, 1.0, 0.85), smoothstep(0.45, 0.7, big));
-stone *= lerp(0.8, 1.1, mid) * lerp(0.86, 1.06, grit);
-// Cracks and hollows: shade, not colour.
-float crevice = 1.0 - smoothstep(0.12, 0.36, mid * 0.7 + fine * 0.3);
-// Coralline crust in patches; how much a rock has varies from rock to rock.
+// Stone: six warm tones (rust-brown, sandstone, ochre, rosy limestone, cream limestone, terracotta) chosen from rock to
+// rock by the 18 m octave, warmer or greyer across each by the 4.5 m one, with faint strata along the height.
+float3 rust = float3(0.56, 0.33, 0.21);
+float3 sandstone = float3(0.68, 0.53, 0.36);
+float3 ochre = float3(0.74, 0.5, 0.24);
+float3 rosy = float3(0.74, 0.58, 0.5);
+float3 cream = float3(0.8, 0.71, 0.56);
+float3 terra = float3(0.68, 0.39, 0.27);
+float3 stone = lerp(rust, sandstone, smoothstep(0.22, 0.34, region));
+stone = lerp(stone, ochre, smoothstep(0.36, 0.46, region));
+stone = lerp(stone, cream, smoothstep(0.46, 0.56, region));
+stone = lerp(stone, rosy, smoothstep(0.56, 0.66, region));
+stone = lerp(stone, terra, smoothstep(0.68, 0.78, region));
+stone = lerp(stone, stone * float3(1.08, 1.0, 0.86), smoothstep(0.4, 0.7, big));
+stone = lerp(stone, dot(stone, float3(0.3, 0.59, 0.11)) * float3(1.02, 0.98, 0.94), 0.25 * smoothstep(0.55, 0.85, mid));
+float strata = sin(p.z * 5.5 + big * 7.0 + mid * 2.0);
+stone *= (1.0 + 0.05 * strata) * lerp(0.86, 1.08, mid) * lerp(0.92, 1.04, grit);
+// Cracks and hollows: shade, not colour (gentler than 0.3.3, which read as blue-black blotches under the water light).
+float crevice = 1.0 - smoothstep(0.1, 0.34, mid * 0.7 + fine * 0.3);
+// 0.3.4: coralline crust follows the rock's shape. 0.3.3's crust was hard-edged blotches half a metre to a metre
+// across in saturated pink, magenta, purple and red, which read as paint splashes on every rock. Now it is a thin
+// living skin that settles on what faces up and out (the tops and shoulders of each rock, thinning down the sides),
+// with a soft, wandering edge; inside it, small mottles of 10 to 25 cm (the two finest octaves) and pale margins,
+// as real crust grows. Its colours are muted rose, dusty mauve and coral pink, never blue-purple.
 float cover = smoothstep(0.3, 0.7, big * 0.5 + region * 0.5);
-float crustMask = smoothstep(0.6, 0.7, fine * 0.5 + mid * 0.35 + up * 0.15 + 0.1 * (cover - 0.5)) * (0.5 + 0.5 * shallow);
+float cap = smoothstep(0.5, 0.82, up + 0.22 * (mid - 0.5) + 0.12 * (cover - 0.5));
+float mottle = smoothstep(0.32, 0.68, fine * 0.6 + grit * 0.4);
+float crustMask = cap * lerp(0.45, 0.85, mottle) * (0.55 + 0.45 * shallow);
+// A few small crust spots lower down the sides too, 10 to 20 cm, soft-edged.
+crustMask = max(crustMask, smoothstep(0.66, 0.8, grit * 0.65 + fine * 0.35) * (1.0 - cap) * 0.45 * (0.5 + 0.5 * shallow));
 float hue = saturate(big * 0.6 + region * 0.4);
-float3 crust = lerp(float3(1.0, 0.4, 0.58), float3(0.92, 0.28, 0.68), smoothstep(0.3, 0.42, hue));
-crust = lerp(crust, float3(0.6, 0.3, 0.86), smoothstep(0.48, 0.58, hue));
-crust = lerp(crust, float3(0.9, 0.22, 0.24), smoothstep(0.62, 0.72, hue));
-crust = lerp(crust, crust * 0.6 + 0.4, smoothstep(0.65, 0.9, grit) * 0.35);
-// Turf: green-gold fuzz on the lit tops.
-float turfMask = smoothstep(0.52, 0.7, mid * 0.6 + grit * 0.4) * smoothstep(0.62, 0.92, up) * (0.35 + 0.65 * shallow) * (1.0 - crustMask);
-float3 turf = lerp(float3(0.45, 0.55, 0.14), float3(0.72, 0.64, 0.2), grit);
-// Encrusting sponge: small bright patches on the sides, orange, lemon, red or violet from place to place.
-float spongeMask = smoothstep(0.74, 0.83, fine * 0.7 + mid * 0.3) * (1.0 - 0.7 * up) * (1.0 - crustMask);
-float3 sponge = lerp(float3(1.0, 0.48, 0.1), float3(1.0, 0.85, 0.2), smoothstep(0.35, 0.45, big));
-sponge = lerp(sponge, float3(0.95, 0.25, 0.2), smoothstep(0.55, 0.65, big));
-sponge = lerp(sponge, float3(0.58, 0.26, 0.82), smoothstep(0.55, 0.65, region) * smoothstep(0.6, 0.7, mid));
+float3 crust = lerp(float3(0.93, 0.56, 0.6), float3(0.82, 0.5, 0.64), smoothstep(0.32, 0.48, hue));
+crust = lerp(crust, float3(0.74, 0.52, 0.68), smoothstep(0.5, 0.62, hue));
+crust = lerp(crust, float3(0.94, 0.5, 0.44), smoothstep(0.64, 0.76, hue));
+// Pale margins where the crust thins out, and a little paler in its finest mottles.
+float margin = saturate(crustMask * (1.0 - crustMask) * 4.0);
+crust = lerp(crust, float3(0.98, 0.86, 0.84), 0.3 * margin + 0.12 * smoothstep(0.7, 0.95, grit));
+// Turf: green-gold fuzz on the lit tops where the crust leaves room.
+float turfMask = smoothstep(0.52, 0.72, mid * 0.6 + grit * 0.4) * smoothstep(0.62, 0.92, up) * (0.35 + 0.65 * shallow) * (1.0 - cap * 0.8);
+float3 turf = lerp(float3(0.5, 0.56, 0.18), float3(0.74, 0.66, 0.24), grit);
+// Encrusting sponge: small warm patches on the sides (orange, lemon or red), 10 to 20 cm, soft-edged.
+float spongeMask = smoothstep(0.78, 0.88, grit * 0.6 + fine * 0.4) * (1.0 - 0.8 * up) * (1.0 - cap);
+float3 sponge = lerp(float3(1.0, 0.52, 0.14), float3(1.0, 0.82, 0.24), smoothstep(0.35, 0.45, big));
+sponge = lerp(sponge, float3(0.92, 0.32, 0.22), smoothstep(0.55, 0.65, big));
 // Small pale polyp dots.
-float dots = smoothstep(0.86, 0.9, grit) * smoothstep(0.4, 0.6, fine) * 0.5;
+float dots = smoothstep(0.86, 0.9, grit) * smoothstep(0.4, 0.6, fine) * 0.4;
 float3 col = stone;
-col = lerp(col, turf, turfMask * 0.85);
-col = lerp(col, crust, crustMask * 0.9);
-col = lerp(col, sponge, spongeMask * 0.9);
-col = lerp(col, float3(1.0, 0.82, 0.86), dots);
-// Depth: darker in cracks and underneath.
-col *= 1.0 - 0.45 * crevice;
-col *= lerp(0.7, 1.0, smoothstep(0.1, 0.55, up));
-Rough = 0.92 - 0.08 * crustMask;
+col = lerp(col, turf, turfMask * 0.7);
+col = lerp(col, crust, crustMask * 0.8);
+col = lerp(col, sponge, spongeMask * 0.75);
+col = lerp(col, float3(1.0, 0.86, 0.82), dots);
+// Depth: darker in cracks and underneath, but warm, not black.
+col *= 1.0 - 0.3 * crevice;
+col *= lerp(0.74, 1.0, smoothstep(0.1, 0.55, up));
+Rough = 0.92 - 0.06 * crustMask;
 return col;
 )");
 
@@ -261,13 +282,18 @@ float3 sand = lerp(float3(0.37, 0.33, 0.24), float3(0.62, 0.57, 0.43), saturate(
 // 0.3.3: warmer stone (rust-brown to ochre-sandstone), and the crust in smaller patches of pink, purple or red.
 // 0.3.4: deeper and more crusted, as the reef ridges' flanks are rock to their foot now and they should read as reef,
 // not as pale stone: richer brown stone, more and bigger patches of coralline and turf, darker in the hollows.
-float3 rock = lerp(float3(0.42, 0.25, 0.17), float3(0.6, 0.42, 0.27), smoothstep(0.05, 0.95, n));
-float3 crust = lerp(float3(1.0, 0.36, 0.56), float3(0.58, 0.28, 0.86), smoothstep(0.4, 0.55, nz[0]));
-crust = lerp(crust, float3(0.9, 0.22, 0.24), smoothstep(0.6, 0.72, nz[0]));
-float3 turf = float3(0.5, 0.6, 0.16);
-rock = lerp(rock, turf, 0.65 * smoothstep(0.5, 0.7, nz[0]) * saturate(Nrm.z) * (1.0 - smoothstep(0.5, 0.7, nz[1])));
-rock = lerp(rock, crust, 0.85 * smoothstep(0.55, 0.72, nz[1] + 0.1 * saturate(Nrm.z)));
-rock *= lerp(0.75, 1.0, smoothstep(0.25, 0.6, nz[1]));
+// 0.3.4: the crust as on the rocks (M_SeaRock): muted rose, mauve and coral pink (no blue-purple), soft-edged, settling
+// on what faces up and thinning down the wall, mottled at the finer octave, rather than hard saturated blotches.
+float3 rock = lerp(float3(0.44, 0.27, 0.18), float3(0.62, 0.45, 0.3), smoothstep(0.05, 0.95, n));
+rock = lerp(rock, float3(0.7, 0.58, 0.44), 0.35 * smoothstep(0.55, 0.85, nz[0]));
+float3 crust = lerp(float3(0.93, 0.56, 0.6), float3(0.78, 0.52, 0.66), smoothstep(0.4, 0.55, nz[0]));
+crust = lerp(crust, float3(0.94, 0.5, 0.44), smoothstep(0.62, 0.74, nz[0]));
+float3 turf = float3(0.52, 0.58, 0.2);
+float faceUp = saturate(Nrm.z);
+rock = lerp(rock, turf, 0.55 * smoothstep(0.5, 0.72, nz[0]) * faceUp * (1.0 - smoothstep(0.5, 0.7, nz[1])));
+float crustCap = smoothstep(0.15, 0.75, faceUp + 0.3 * (nz[0] - 0.5));
+rock = lerp(rock, crust, 0.7 * crustCap * smoothstep(0.35, 0.7, nz[1]));
+rock *= lerp(0.8, 1.0, smoothstep(0.25, 0.6, nz[1]));
 // Noise along the edge where sand meets rock, so it isn't a straight hard line.
 float s = smoothstep(0.2, 0.8, Sand.r + (n - 0.5) * 0.3);
 Rough = lerp(0.8, 0.95, s);
@@ -422,6 +448,10 @@ float edgeAt = (up - 0.62) / 0.08;
 float edge = exp(-edgeAt * edgeAt);
 float3 mirror = water * (1.15 + 0.45 * lerp(0.5, swell, detail)) * lerp(1.0, 1.6, smoothstep(0.1, 0.42, up));
 mirror += float3(0.55, 0.78, 0.95) * (edge * 0.6 + threads * 0.6 * detail * (1.0 - window));
+// 0.3.4: the last few degrees above the horizon showed as a hard dark band: there the surface is far
+// enough off to be all water colour, and just above it the bright mirror came through. The mirror now eases down
+// towards the water's own colour over the lowest dozen degrees, so the two meet in a gradient.
+mirror = lerp(float3(0.08, 0.34, 0.64), mirror, smoothstep(0.0, 0.22, up));
 Opac = lerp(1.0, 0.9, window);
 return lerp(mirror, sky, window);
 )");
@@ -639,31 +669,55 @@ col = lerp(col, col * 0.3, gline * 0.85);
 col += col * 0.35 * glit;
 float gTilt = 0.7 * (1 - smoothstep(0.0, 0.012, abs(gd))) * gm;
 
-// Scales: overlapping rows, smaller at the head and tail and larger mid-flank (the rows bunch where dens is high),
-// each row nudged and each scale a little off the grid and its own size, so they don't read as a brick wall.
+// Scales: overlapping rows, smaller at the head and tail and larger mid-flank (the rows bunch where dens is high).
+// 0.3.4: up close they read as a coarse grid of beads (40 along the body, 18 rows, each a dome with a hard ring). Now
+// they are finer (64 along, 28 rows) and overlap like roof tiles: of the scales whose disc covers a point (its own row
+// and the rows either side, three along each), the one nearest the head lies on top, as on a real fish, so only the
+// tail-side arc of each scale shows, as a soft line. Each is a gently domed plate, a little lighter toward its free
+// edge, with a faint sheen that shifts from pale cyan to gold from scale to scale; one in ten glints as the fish turns.
 float dens = 1.0 + 0.42 * cos(6.2832 * u);
 float su = u + 0.42 * sin(6.2832 * u) / 6.2832;
-float2 s2 = float2(su * 40.0 + 0.5 * (n2 - 0.5), (v - 0.5) * 18.0 * dens + 0.45 * (n1 - 0.5));
+float2 s2 = float2(su * 64.0 + 0.4 * (n2 - 0.5), (v - 0.5) * 28.0 * dens + 0.35 * (n1 - 0.5));
 float srow2 = floor(s2.y);
-s2.x += 0.5 * fmod(abs(srow2), 2.0) + 0.18 * (frac(sin(srow2 * 78.23) * 43758.5453) - 0.5);
-float2 cid = floor(s2);
-float hc = frac(sin(dot(cid, float2(12.99, 78.23))) * 43758.5453);
+float bestX = 1.0e6;
+float2 cell = float2(0.0, 0.0);
+float hc = 0.0;
+float found = 0.0;
+[unroll] for (int ry = -1; ry <= 1; ry++)
+{
+  float trow = srow2 + ry;
+  float stag = 0.5 * fmod(abs(trow), 2.0) + 0.18 * (frac(sin(trow * 78.23) * 43758.5453) - 0.5);
+  float scol = floor(s2.x - stag);
+  [unroll] for (int rx = -1; rx <= 1; rx++)
+  {
+    float2 tid = float2(scol + rx, trow);
+    float th = frac(sin(dot(tid, float2(12.99, 78.23))) * 43758.5453);
+    float2 ctr = float2(tid.x + 0.5 + stag + (th - 0.5) * 0.08, trow + 0.5);
+    float trad = lerp(0.68, 0.78, frac(th * 13.7));
+    float2 off = (s2 - ctr) * float2(1.0, 1.15) / trad;
+    if (dot(off, off) < 1.0 && ctr.x < bestX) { bestX = ctr.x; cell = off; hc = th; found = 1.0; }
+  }
+}
 float hc2 = frac(hc * 13.7);
-float2 cell = (frac(s2) - float2(0.35, 0.5) + (float2(hc, hc2) - 0.5) * 0.1) / lerp(0.88, 1.12, hc2);
 float scaleOn = smoothstep(ug + 0.005, ug + 0.06, u) * (1 - smoothstep(0.95, 1.0, u));
-float lift = saturate(1.0 - length(cell) * 1.6);
-float rim = smoothstep(0.36, 0.5, length(cell)) * scaleOn;
-// About one scale in five is tipped further and smoother, so it flashes as the fish turns.
-float glinty = step(0.8, hc) * scaleOn;
-float tilt = lerp(1.0, 1.8, glinty);
-float3 nrm = normalize(float3((cell.x * 1.1 + 0.25 + (hc2 - 0.5) * 0.5 * glinty) * scaleOn * tilt + gTilt, cell.y * 0.9 * scaleOn * tilt, 1.0));
-col *= 1.0 - 0.22 * rim;
-col += float3(0.05, 0.1, 0.18) * lift * scaleOn;
-float twinkle = glinty * pow(saturate(sin(Time * 1.3 + hc * 40.0)), 12.0) * lift * lift;
-Rough = lerp(lerp(0.28, 0.4, rim), 0.1, glinty * lift);
-Spec = saturate(lerp(0.55, 0.85, lift * scaleOn) + 0.15 * glinty);
+float sd2 = length(cell);
+// The free edge: only the tail-side arc of the top scale shows (its front is under the scale ahead).
+float back = smoothstep(-0.2, 0.5, cell.x);
+float rim = (smoothstep(0.72, 0.97, sd2) * back * found + (1.0 - found) * 0.5) * scaleOn;
+float lift = saturate(1.0 - sd2);
+float shade = lerp(0.94, 1.04, smoothstep(-0.6, 0.6, cell.x));
+float glinty = step(0.9, hc) * scaleOn;
+float tilt = lerp(1.0, 1.5, glinty);
+float3 nrm = normalize(float3((cell.x * 0.35 + 0.08 + (hc2 - 0.5) * 0.3 * glinty) * scaleOn * tilt + gTilt, cell.y * 0.3 * scaleOn * tilt, 1.0));
+col *= lerp(1.0, shade, scaleOn);
+col *= 1.0 - 0.14 * rim;
+float3 sheenCol = lerp(float3(0.55, 0.85, 1.0), float3(1.0, 0.9, 0.55), hc2);
+col += sheenCol * 0.05 * lift * back * scaleOn;
+float twinkle = glinty * pow(saturate(sin(Time * 1.3 + hc * 40.0)), 12.0) * lift;
+Rough = lerp(lerp(0.3, 0.4, rim), 0.14, glinty * lift);
+Spec = saturate(lerp(0.55, 0.75, lift * scaleOn) + 0.12 * glinty);
 N = nrm;
-Glow = col * 0.05 + float3(0.8, 0.9, 1.0) * twinkle * 0.35;
+Glow = col * 0.05 + sheenCol * 0.03 * lift * back * scaleOn + float3(0.8, 0.9, 1.0) * twinkle * 0.3;
 return col;
 )");
 
@@ -750,6 +804,16 @@ webOp = lerp(0.95, webOp, smoothstep(0.03, 0.3, b));
 float rayOp = lerp(1.0, 0.92, b);
 float tipFade = 1 - smoothstep(0.97, 1.0, b);
 Opac = saturate(max(max(webOp * webCut, rimEdge * 0.95), ray * rayOp * tipFade));
+// 0.3.4: seen against the light (looking up toward the sun or the bright surface), the tail showed the glare through
+// its webbing and read as pale and washed out. Backlit, the webbing is nearly solid (within the fin's own outline, so
+// its edge keeps its shape) and its colour a little richer. Rel is this point less the camera's position.
+float3 look = normalize(Rel);
+float3 sunWay = float3(-0.161, -0.441, 0.883);
+float backlit = saturate(max(dot(look, sunWay) * 1.4 - 0.2, look.z * 1.2));
+float finArea = max(webCut, ray * tipFade);
+Opac = lerp(Opac, max(Opac, 0.96 * finArea), 0.75 * backlit);
+float lumF = dot(col, float3(0.3, 0.59, 0.11));
+col = lerp(col, saturate(lerp(float3(lumF, lumF, lumF), col, 1.3)), 0.5 * backlit);
 Rough = lerp(0.42, 0.22, ray);
 return col;
 )");
@@ -948,8 +1012,11 @@ return float3(0.0, wave + flutter, 0.0);
 			M->TwoSided = true;
 			M->BlendMode = BLEND_Translucent;
 			M->TranslucencyLightingMode = TLM_Surface;
+			// 0.3.4: Rel (this point less the camera's position), so the webbing can be more solid against the light.
+			UMaterialExpressionWorldPosition* Rel = Node<UMaterialExpressionWorldPosition>(M, -900, 700);
+			Rel->WorldPositionShaderOffset = WPT_CameraRelative;
 			UMaterialExpressionCustom* C = Custom(M, HeroFinCode, CMOT_Float3,
-				{ FPin(TEXT("UV"), Node<UMaterialExpressionTextureCoordinate>(M, -900, 400)), FPin(TEXT("Col"), Node<UMaterialExpressionVertexColor>(M, -900, 200)) },
+				{ FPin(TEXT("UV"), Node<UMaterialExpressionTextureCoordinate>(M, -900, 400)), FPin(TEXT("Col"), Node<UMaterialExpressionVertexColor>(M, -900, 200)), FPin(TEXT("Rel"), Rel) },
 				{ TPair<FString, ECustomMaterialOutputType>(TEXT("Opac"), CMOT_Float1), TPair<FString, ECustomMaterialOutputType>(TEXT("Rough"), CMOT_Float1) });
 			UMaterialEditingLibrary::ConnectMaterialProperty(C, TEXT(""), MP_BaseColor);
 			UMaterialEditingLibrary::ConnectMaterialProperty(C, TEXT("Opac"), MP_Opacity);
@@ -1014,9 +1081,29 @@ return float3(0.0, wave + flutter, 0.0);
 			// (a painted hull, not a silhouette).
 			// 0.3.4: less (was 1.2): at 1.2 the painted bottom glowed, and through the water at a distance it read as a
 			// pale slab floating mid-water rather than a red-bottomed hull.
-			UMaterialExpressionCustom* Lift = Custom(M, TEXT("return Col.rgb * saturate(-Nrm.z) * 0.45;"), CMOT_Float3,
-				{ FPin(TEXT("Col"), Node<UMaterialExpressionVertexColor>(M, -900, 600)), FPin(TEXT("Nrm"), Node<UMaterialExpressionVertexNormalWS>(M, -900, 700)) }, {}, 600);
+			// 0.3.4: from the start, about 45 m off, the hull was a plain grey slab: the water hid its paint. Past 15 m
+			// every face gives back more of its own paint, most at 50 m and beyond (downward faces most), so through
+			// the water the red bottom, the navy stripe and the hull's line still read. Close by nothing changes.
+			UMaterialExpressionWorldPosition* Rel = Node<UMaterialExpressionWorldPosition>(M, -900, 800);
+			Rel->WorldPositionShaderOffset = WPT_CameraRelative;
+			UMaterialExpressionCustom* Lift = Custom(M, TEXT("float down = saturate(-Nrm.z);\nfloat away = smoothstep(1500.0, 5000.0, length(Rel));\nreturn Col.rgb * (down * 0.45 + away * (1.2 + 1.4 * down));"), CMOT_Float3,
+				{ FPin(TEXT("Col"), Node<UMaterialExpressionVertexColor>(M, -900, 600)), FPin(TEXT("Nrm"), Node<UMaterialExpressionVertexNormalWS>(M, -900, 700)), FPin(TEXT("Rel"), Rel) }, {}, 600);
 			UMaterialEditingLibrary::ConnectMaterialProperty(Lift, TEXT(""), MP_EmissiveColor);
+			Finish(M);
+		}
+		{
+			// 0.3.4: foam round the glass-bottom boat at the waterline and its wake: unlit white, as see-through as its
+			// vertex colour's red says (solid at the hull, clear at the wake's end). From below it is the bright line of
+			// the surface round the hull, so at a distance the boat sits on the surface rather than floating mid-water.
+			UMaterial* M = FreshMaterial(TEXT("M_SeaFoam"));
+			M->bUsedWithNanite = false;
+			M->TwoSided = true;
+			M->BlendMode = BLEND_Translucent;
+			M->SetShadingModel(MSM_Unlit);
+			UMaterialExpressionCustom* C = Custom(M, TEXT("return float3(0.85, 0.95, 1.0) * 1.6;"), CMOT_Float3, {});
+			UMaterialEditingLibrary::ConnectMaterialProperty(C, TEXT(""), MP_EmissiveColor);
+			UMaterialExpressionCustom* A = Custom(M, TEXT("return saturate(Col.r) * 0.9;"), CMOT_Float1, { FPin(TEXT("Col"), Node<UMaterialExpressionVertexColor>(M, -900, 200)) }, {}, 200);
+			UMaterialEditingLibrary::ConnectMaterialProperty(A, TEXT(""), MP_Opacity);
 			Finish(M);
 		}
 		{

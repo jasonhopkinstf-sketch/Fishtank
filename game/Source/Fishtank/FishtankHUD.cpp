@@ -517,11 +517,15 @@ void AFishtankHUD::DrawMap(const FSeaLayout& Layout, float X, float Y, float Siz
 		FVector2D Sum = FVector2D::ZeroVector;
 		int32 Count = 0;
 		FVector2D Middle() const { return Sum / static_cast<double>(FMath::Max(Count, 1)); }
+		// 0.3.4: where it is drawn: its middle, or pushed a little off it to keep clear of the others (below).
+		FVector2D At = FVector2D::ZeroVector;
 	};
 	TArray<FMarkGroup> Groups;
+	auto Joins = [](EMapMark Kind) { return Kind != EMapMark::Boat && Kind != EMapMark::Target; };
 	{
-		const double Near = Mark * 2.6f;
-		auto Joins = [](EMapMark Kind) { return Kind != EMapMark::Boat && Kind != EMapMark::Target; };
+		// 0.3.4: on the big map markers of one kind join from further apart (about four and a half markers across, was
+		// two and a half): round the wreck the sharks and schools still crowded it.
+		const double Near = Mark * (bLabels ? 4.5f : 2.6f);
 		for (const TPair<EMapMark, FVector2D>& M : Marks)
 		{
 			FMarkGroup* Into = nullptr;
@@ -563,10 +567,61 @@ void AFishtankHUD::DrawMap(const FSeaLayout& Layout, float X, float Y, float Siz
 			}
 		}
 	}
+	// 0.3.4: markers that still sit on or against each other (a group of sharks beside a school beside an octopus) are
+	// pushed apart until about two and a half markers separate them, each by at most three and a half markers from
+	// where it really is and staying on the map. The boat and where you're swimming to stay put; the others move round them.
+	{
+		for (FMarkGroup& G : Groups)
+		{
+			G.At = G.Middle();
+		}
+		const double Apart = Mark * 2.6f, MostShift = Mark * 3.5f;
+		for (int32 Pass = 0; Pass < 8; ++Pass)
+		{
+			for (int32 i = 0; i < Groups.Num(); ++i)
+			{
+				for (int32 j = i + 1; j < Groups.Num(); ++j)
+				{
+					const bool bMoveI = Joins(Groups[i].Kind), bMoveJ = Joins(Groups[j].Kind);
+					if (!bMoveI && !bMoveJ)
+					{
+						continue;
+					}
+					FVector2D D = Groups[j].At - Groups[i].At;
+					double Len = D.Size();
+					if (Len >= Apart)
+					{
+						continue;
+					}
+					if (Len < 0.01)
+					{
+						// Exactly on top of each other: part them along a direction that depends only on which they are.
+						const float A = 2.4f * static_cast<float>(i) + 1.3f * static_cast<float>(j);
+						D = FVector2D(FMath::Cos(A), FMath::Sin(A));
+						Len = 1.0;
+					}
+					const FVector2D Push = D / Len * (Apart - Len);
+					const double ShareI = bMoveI && bMoveJ ? 0.5 : (bMoveI ? 1.0 : 0.0);
+					Groups[i].At -= Push * ShareI;
+					Groups[j].At += Push * (1.0 - ShareI);
+				}
+			}
+			for (FMarkGroup& G : Groups)
+			{
+				const FVector2D Off = G.At - G.Middle();
+				if (Off.Size() > MostShift)
+				{
+					G.At = G.Middle() + Off.GetSafeNormal() * MostShift;
+				}
+				G.At.X = FMath::Clamp(G.At.X, static_cast<double>(X + Mark), static_cast<double>(X + Size - Mark));
+				G.At.Y = FMath::Clamp(G.At.Y, static_cast<double>(Y + Mark), static_cast<double>(Y + Size - Mark));
+			}
+		}
+	}
 	UFont* CountFont = GEngine->GetSmallFont();
 	const float CountScale = FMath::Max(TextScale * 0.75f, 0.8f);
 	// Where a group's count goes: just above and to the right of its marker.
-	auto CountAt = [Mark](const FMarkGroup& G) { return G.Middle() + FVector2D(Mark * 1.5f, -Mark * 2.4f); };
+	auto CountAt = [Mark](const FMarkGroup& G) { return G.At + FVector2D(Mark * 1.5f, -Mark * 2.4f); };
 
 	// You: where the arrow goes, and its size. 0.3.4: bigger (was 3.5% of the map), so you stand out from the markers.
 	const APawn* Me = PlayerOwner ? PlayerOwner->GetPawn() : nullptr;
@@ -679,7 +734,7 @@ void AFishtankHUD::DrawMap(const FSeaLayout& Layout, float X, float Y, float Siz
 		for (const FMarkGroup& G : Groups)
 		{
 			const FVector2D Reach = MarkReach(G.Kind) * Mark + FVector2D(3.0, 3.0);
-			Avoid.Add(FBox2D(G.Middle() - Reach, G.Middle() + Reach));
+			Avoid.Add(FBox2D(G.At - Reach, G.At + Reach));
 			if (G.Count > 1)
 			{
 				const FVector2D C = CountAt(G);
@@ -700,7 +755,7 @@ void AFishtankHUD::DrawMap(const FSeaLayout& Layout, float X, float Y, float Siz
 	for (const FMarkGroup& G : Groups)
 	{
 		// A group's marker a little larger than a lone one, its count on a dark backing (big map only).
-		DrawMarker(G.Kind, G.Middle(), G.Count > 1 ? Mark * 1.2f : Mark);
+		DrawMarker(G.Kind, G.At, G.Count > 1 ? Mark * 1.2f : Mark);
 		if (G.Count > 1 && bLabels)
 		{
 			const FString Num = FString::Printf(TEXT("%d"), G.Count);

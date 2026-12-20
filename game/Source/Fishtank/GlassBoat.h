@@ -12,8 +12,8 @@ class UStaticMeshComponent;
  * 0.3.0: a glass-bottom boat. It floats at the surface (Z = 0, the top of the sea in SeaLayout.h) and slowly loops
  * round the cove. Swim up under or beside it and you can board: the camera goes into the boat, below the waterline in
  * its viewing well, looking down through the glass floor, and the fish waits hidden under the boat until you leave.
- * Built in code like the rest of the sea (no art files). Its two materials, M_SeaBoat and M_SeaGlass, come from the
- * editor's build (Tools\build-assets.cmd); until they are built the hull is plain grey and the floor is left open.
+ * Built in code like the rest of the sea (no art files). Its materials, M_SeaBoat, M_SeaGlass and (0.3.4) M_SeaFoam, come from
+ * the editor's build (Tools\build-assets.cmd); until they are built the hull is plain grey and the floor is left open.
  */
 UCLASS()
 class FISHTANK_API AGlassBoat : public AActor
@@ -40,6 +40,10 @@ private:
 
 	UPROPERTY(VisibleAnywhere)
 	TObjectPtr<UStaticMeshComponent> Glass;
+
+	/** 0.3.4: foam round the hull at the waterline and the wake behind it (M_SeaFoam). */
+	UPROPERTY(VisibleAnywhere)
+	TObjectPtr<UStaticMeshComponent> Foam;
 
 	/** The camera while you're aboard, in the viewing well above the glass. */
 	UPROPERTY(VisibleAnywhere)

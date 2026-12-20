@@ -60,6 +60,12 @@ namespace
 	 * so near things show their own warm colours and only distance and depth turn them blue, gradually.
 	 */
 	constexpr float FogClear = 500.f;
+	/**
+	 * 0.3.4: the most the water's height fog hides (was 1, all). From the start the far reef, 90 m off, was faded
+	 * completely into one flat blue silhouette; now a little of its own colour and shading always shows through (sunlit
+	 * tops warmer and lighter than the shaded sides), so it fades gently with distance instead of ending in a flat band.
+	 */
+	constexpr float FogMostHidden = 0.93f;
 	/** 0.3.3: the light from the water all round is tinted warmer than the dome it sees, so shaded rock isn't lilac. */
 	const FLinearColor SkyTint(1.f, 0.85f, 0.7f);
 	/** 0.3.3: the sun is slightly warm (was a cool 0.92, 0.97, 1), so lit coral and sand look sunny. */
@@ -554,7 +560,7 @@ void AFishtankGameMode::SpawnWater()
 		F->SetFogDensity(ShallowFog * Density);
 		F->SetFogHeightFalloff(0.03f);
 		F->SetFogInscatteringColor(ShallowWater);
-		F->SetFogMaxOpacity(1.f);
+		F->SetFogMaxOpacity(FogMostHidden);
 		F->SetStartDistance(FogClear);
 		// 0.3.1: no volumetric fog on a phone. It was the light shafts' cost there: a grid of cells through the
 		// water, each lit by the sun through the caustics light function, every frame. The phone keeps the plain

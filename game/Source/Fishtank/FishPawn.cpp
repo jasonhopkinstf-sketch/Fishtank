@@ -338,13 +338,17 @@ void AFishPawn::SetView(int32 Index)
 		Arm->SocketOffset = FVector(0.f, 0.f, Dist * 0.05f);
 		break;
 	case 2:
-		Arm->SocketOffset = FVector(0.f, 0.f, Dist * 0.05f);
+		// 0.3.4: lifted a little more (was 0.05), with the steeper look down, so the fish sits below the middle and the
+		// reef beyond shows above it.
+		Arm->SocketOffset = FVector(0.f, 0.f, Dist * 0.1f);
 		SideCheck = 0.f; // pick the side with reef behind the fish at once
 		break;
 	case 3:
 		Arm->SocketOffset = FVector(0.f, 0.f, Dist * 0.06f);
-		OrbitYaw = static_cast<float>(BodyRot.Yaw); // start from behind the fish
+		// 0.3.4: the orbit's swing starts at three-quarter behind, on the side with reef behind the fish.
+		OrbitYaw = 0.f;
 		OrbitPitch = -12.f;
+		SideCheck = 0.f;
 		break;
 	default:
 		Arm->SocketOffset = FVector(0.f, 0.f, Dist * 0.12f);
@@ -846,22 +850,22 @@ void AFishPawn::Tick(float Dt)
 		HeroFins->SetWorldRotation(Pose);
 	}
 	// 0.3.3: the three-quarter view and close up: where you look, plus the view's offset (FollowArmRotation).
-	// 0.3.0: side-on looks at the fish's flank, a little from above; the orbit circles it slowly (about 30 seconds
-	// round). The arm's rotation lag smooths all of them as the fish turns.
+	// 0.3.0: side-on looks at the fish's flank, a little from above; the orbit circles it slowly (0.3.4: swings along one
+	// side). The arm's rotation lag smooths all of them as the fish turns.
 	FRotator ArmRot = FRotator(0.f, BodyRot.Yaw, 0.f);
 	if (CameraView <= 1)
 	{
 		ArmRot = FollowArmRotation(PC ? PC->GetControlRotation() : FRotator(0.f, BodyRot.Yaw, 0.f));
 	}
-	else if (CameraView == 2)
+	else if (CameraView == 2 || CameraView == 3)
 	{
 		// 0.3.4: from whichever side has reef behind the fish (checked every second and a half, and only changed when
-		// the other side is clearly better, so it doesn't flip back and forth), looking only a little down, so the
-		// reef shows behind the fish instead of bare sand.
+		// the other side is clearly better, so it doesn't flip back and forth). The orbit picks its side when you
+		// choose it and keeps it, so it never swings round behind or in front of the fish to change sides.
 		SideCheck -= Dt;
 		if (SideCheck <= 0.f)
 		{
-			SideCheck = 1.5f;
+			SideCheck = CameraView == 2 ? 1.5f : 1.0e9f;
 			float OnLeft = 0.f, OnRight = 0.f;
 			ReefScores(OnLeft, OnRight);
 			const float Here = SideSign > 0 ? OnLeft : OnRight;
@@ -871,18 +875,28 @@ void AFishPawn::Tick(float Dt)
 				SideSign = -SideSign;
 			}
 		}
-		ArmRot = FRotator(FMath::Max(-5.f, LowestPitch()), BodyRot.Yaw + 90.f * SideSign, 0.f);
-	}
-	else if (CameraView == 3)
-	{
-		// 0.3.4: closer (ViewDistance), and when rock or coral is in the way, the camera looks from higher up before it
-		// comes in closer (below), so the fish is never hidden.
-		OrbitYaw = FMath::Fmod(OrbitYaw + 12.f * Dt, 360.f);
-		const FRotator Low(-12.f, OrbitYaw, 0.f), High(-32.f, OrbitYaw, 0.f);
-		const float LowClear = SightClear(Low, ViewDist);
-		const float WantPitch = (LowClear >= ViewDist * 0.8f || LowClear >= SightClear(High, ViewDist)) ? -12.f : -32.f;
-		OrbitPitch = FMath::FInterpTo(OrbitPitch, WantPitch, Dt, 1.5f);
-		ArmRot = FRotator(FMath::Max(OrbitPitch, LowestPitch()), OrbitYaw, 0.f);
+		if (CameraView == 2)
+		{
+			// Side-on, 0.3.4 second round: from a little above, looking 17 degrees down at the fish (was 5), so the reef
+			// and the sand round it are in the picture rather than the fish alone against open sand.
+			ArmRot = FRotator(FMath::Max(-17.f, LowestPitch()), BodyRot.Yaw + 90.f * SideSign, 0.f);
+		}
+		else
+		{
+			// The orbit, 0.3.4 second round: it went right round the fish, so for part of each turn it looked at it from
+			// straight behind or in front and the fish was a thin sliver. Now it swings slowly along one side, from
+			// three-quarter behind (35 degrees round from behind) to three-quarter in front (145) and back, about 40
+			// seconds there and back, lingering at the three-quarter angles. When rock or coral is in the way, it looks
+			// from higher up before it comes in closer (below), so the fish is never hidden.
+			OrbitYaw = FMath::Fmod(OrbitYaw + 9.f * Dt, 360.f);
+			const float Round = 90.f - 55.f * FMath::Cos(FMath::DegreesToRadians(OrbitYaw));
+			const float Yaw = static_cast<float>(BodyRot.Yaw) + Round * SideSign;
+			const FRotator Low(-12.f, Yaw, 0.f), High(-32.f, Yaw, 0.f);
+			const float LowClear = SightClear(Low, ViewDist);
+			const float WantPitch = (LowClear >= ViewDist * 0.8f || LowClear >= SightClear(High, ViewDist)) ? -12.f : -32.f;
+			OrbitPitch = FMath::FInterpTo(OrbitPitch, WantPitch, Dt, 1.5f);
+			ArmRot = FRotator(FMath::Max(OrbitPitch, LowestPitch()), Yaw, 0.f);
+		}
 	}
 	Arm->SetWorldRotation(ArmRot);
 	// 0.3.4: every view comes in closer where rock or coral would hide the fish (quickly), and goes back out when the
