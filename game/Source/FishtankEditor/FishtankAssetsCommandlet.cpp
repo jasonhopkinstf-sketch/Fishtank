@@ -386,8 +386,9 @@ float swell = nz[0] * 0.5 + nz[1] * 0.33 + nz[2] * 0.17;
 float threads = pow(saturate(1.0 - abs(nz[1] - nz[2]) * 3.0), 5.0) * saturate(swell * 1.6 - 0.2);
 // 0.3.3: a second, finer shimmer of sparkles that runs quicker than the swell, so the surface visibly moves.
 float sparkle = pow(saturate(1.0 - abs(nz[2] - nz[0]) * 4.5), 9.0) * (0.6 + 0.4 * sin(Time * 1.7 + nz[1] * 9.0));
-// Fine detail fades towards the horizon, before it shrinks to a shimmer.
-float detail = smoothstep(0.08, 0.5, up);
+// Fine detail fades towards the horizon, before it shrinks to a shimmer. 0.3.4: it holds to lower angles (was from 0.08
+// to 0.5), so the surface's ripples still show round the glass-bottom boat seen from a distance below.
+float detail = smoothstep(0.03, 0.4, up);
 float window = smoothstep(0.42, 0.8, up);
 float3 water = float3(0.1, 0.42, 0.78);
 // 0.3.3: the window was a pale (0.55, 0.86, 1) that, once the camera's exposure settled on it, read as dull grey-blue.
@@ -407,8 +408,13 @@ float3 ay = cross(toSun, ax);
 float ang = atan2(dot(v, ay), dot(v, ax));
 float rays = pow(0.5 + 0.5 * sin(ang * 17.0 + swell * 5.0 + Time * 0.15), 3.0) * (0.6 + 0.4 * sin(ang * 5.0 - Time * 0.1));
 sky += float3(1.0, 0.95, 0.82) * (core * 40.0 + halo * 5.0 + wide * 1.4 + rays * wide * 1.6);
-// Outside the window, the surface is a dim mirror of the water, still moving a little.
-float3 mirror = water * (0.85 + 0.3 * lerp(0.5, swell, detail)) * lerp(1.0, 1.6, smoothstep(0.1, 0.42, up));
+// Outside the window, the surface is a mirror of the water, still moving. 0.3.4: brighter and silvery near the window's
+// edge (where it turns from window to mirror, real water shines brightest), with the swell showing in it, so from below
+// the surface reads as a ceiling right out to the distance (and the boat sits on it) rather than fading into the water.
+float edgeAt = (up - 0.62) / 0.08;
+float edge = exp(-edgeAt * edgeAt);
+float3 mirror = water * (1.15 + 0.45 * lerp(0.5, swell, detail)) * lerp(1.0, 1.6, smoothstep(0.1, 0.42, up));
+mirror += float3(0.55, 0.78, 0.95) * (edge * 0.6 + threads * 0.6 * detail * (1.0 - window));
 Opac = lerp(1.0, 0.9, window);
 return lerp(mirror, sky, window);
 )");
@@ -996,7 +1002,9 @@ return float3(0.0, wave + flutter, 0.0);
 			// 0.3.3: from below, the hull's bottom faces away from the sun and showed as a dark slab against the bright
 			// surface. Faces that look down now give back some of their own paint, as the bright sand's light would
 			// (a painted hull, not a silhouette).
-			UMaterialExpressionCustom* Lift = Custom(M, TEXT("return Col.rgb * saturate(-Nrm.z) * 1.2;"), CMOT_Float3,
+			// 0.3.4: less (was 1.2): at 1.2 the painted bottom glowed, and through the water at a distance it read as a
+			// pale slab floating mid-water rather than a red-bottomed hull.
+			UMaterialExpressionCustom* Lift = Custom(M, TEXT("return Col.rgb * saturate(-Nrm.z) * 0.45;"), CMOT_Float3,
 				{ FPin(TEXT("Col"), Node<UMaterialExpressionVertexColor>(M, -900, 600)), FPin(TEXT("Nrm"), Node<UMaterialExpressionVertexNormalWS>(M, -900, 700)) }, {}, 600);
 			UMaterialEditingLibrary::ConnectMaterialProperty(Lift, TEXT(""), MP_EmissiveColor);
 			Finish(M);
