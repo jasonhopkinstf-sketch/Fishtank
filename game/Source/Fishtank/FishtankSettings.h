@@ -7,9 +7,10 @@
 #include "FishtankSettings.generated.h"
 
 /**
- * 0.2.7: the phone build. On a phone the game draws touch help in place of keyboard keys, reads Unreal's on-screen
- * thumb sticks, and thins out the fish and bottom life so the phone keeps up. -FTPhone on Windows runs the same
- * choices on a PC, for testing.
+ * 0.2.7: the phone build. On a phone the game draws touch help in place of keyboard keys and thins out the fish and
+ * bottom life so the phone keeps up. -FTPhone on Windows runs the same choices on a PC, for testing. 0.3.2: on a
+ * phone you steer by dragging a finger anywhere (FishPawn), and Unreal's on-screen thumb sticks are put away unless
+ * asked for (UseSticks, below).
  */
 namespace FishtankPhone
 {
@@ -52,6 +53,13 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Player")
 	float MouseSensitivity = 1.f;
 
+	/**
+	 * 0.3.2: on a phone, Unreal's two on-screen thumb sticks (left swims, right turns, as in 0.2.7 to 0.3.1) in place
+	 * of drag steering. Off by default; -FTSticks turns them on for a run.
+	 */
+	UPROPERTY(Config, EditAnywhere, Category = "Player")
+	bool bTouchSticks = false;
+
 	UPROPERTY(Config, EditAnywhere, Category = "Player")
 	bool bInvertMouseY = false;
 
@@ -59,3 +67,13 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Look")
 	float WaterDensity = 1.f;
 };
+
+namespace FishtankPhone
+{
+	/** 0.3.2: whether a phone shows Unreal's thumb sticks (the setting bTouchSticks, or -FTSticks) instead of drag steering. */
+	inline bool UseSticks()
+	{
+		static const bool bParam = FParse::Param(FCommandLine::Get(), TEXT("FTSticks"));
+		return bParam || GetDefault<UFishtankSettings>()->bTouchSticks;
+	}
+}
