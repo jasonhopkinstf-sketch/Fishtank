@@ -754,8 +754,11 @@ float spots = 1;
 if (scheme == 1) {
   top = float3(0.05, 0.25, 1.0); low = float3(0.9, 0.82, 0.5); tailRoot = float3(0.04, 0.2, 0.9);
   // 0.3.4: richer gold webbing and gold (not near-white) rays, so the player fish's fins read as coloured, not pale.
-  web1 = float3(1.0, 0.66, 0.0); web2 = float3(1.0, 0.42, 0.0);
-  rayCol = float3(1.0, 0.86, 0.32); edgeCol = float3(0.03, 0.2, 1.0); spots = 0;
+  // 0.3.5: webbing, rays and edge were all near the same gold, so the fins read as one flat yellow. Now the webbing
+  // runs from deep amber at the root to clear lemon toward the edge, the rays are a darker orange that shows as lines
+  // across it, and the edge is a thin blue band.
+  web1 = float3(1.0, 0.42, 0.0); web2 = float3(1.0, 0.8, 0.05);
+  rayCol = float3(0.8, 0.3, 0.0); edgeCol = float3(0.02, 0.16, 0.9); spots = 0;
 } else if (scheme == 2) {
   top = float3(1.0, 0.46, 0.04); low = float3(1.0, 0.58, 0.25); tailRoot = float3(1.0, 0.38, 0.02);
   web1 = float3(1.0, 0.36, 0.02); web2 = float3(1.0, 0.26, 0.0);
@@ -790,7 +793,12 @@ if (fin != 1) {
   ray = max(ray, (1 - smoothstep(rw, rw + 0.045, rr2)) * smoothstep(0.5, 0.7, b) * 0.85);
   ray *= 1 - 0.35 * (1 - smoothstep(0.03, 0.07, abs(frac(b * 13.0 + a * 3.0) - 0.5)));
 }
-float3 web = lerp(web1, web2, smoothstep(0.5, 0.92, b));
+// 0.3.5: the gradient starts nearer the root (was from halfway out), so each fin shades across its whole length.
+float3 web = lerp(web1, web2, smoothstep(0.2, 0.9, b));
+// 0.3.5: the membrane between the rays is a little lighter mid-way between them and a little deeper next to them, so
+// it has some fold to it.
+float between = smoothstep(0.1, 0.45, rr);
+web *= lerp(0.88, 1.06, between);
 // The dorsal's webbing: darker and more saturated, so the bright spines stand out against it.
 if (fin == 1) { float lum = dot(web, float3(0.3, 0.59, 0.11)); web = saturate(lerp(float3(lum, lum, lum), web, 1.35) * 0.7); }
 // At the root the fin takes the body's own colour, so it grows out of the body with no line.
@@ -812,7 +820,10 @@ col = lerp(col, edgeCol, rimEdge * (1 - ray * 0.6));
 // Webbing you can just see through (clearest on the side fins), solid rays, solid at the root where it meets the body.
 // 0.3.4: much more solid (0.3.3: tail 0.45, dorsal 0.6, side 0.25), and a solid edge: over pale sand the see-through
 // tail had all but vanished, leaving only its thin edge line.
-float webOp = (fin == 0) ? 0.82 : ((fin == 1) ? 0.85 : ((fin == 2) ? 0.78 : ((fin == 3) ? 0.5 : 0.72)));
+// 0.3.5: a little see-through again (0.3.4's solid webbing read as flat yellow card), halfway between 0.3.3 and 0.3.4,
+// and most see-through mid-way between the rays and toward the edge, so the rays read as the fin's frame.
+float webOp = (fin == 0) ? 0.68 : ((fin == 1) ? 0.74 : ((fin == 2) ? 0.66 : ((fin == 3) ? 0.42 : 0.6)));
+webOp *= lerp(1.0, 0.88, between * smoothstep(0.3, 0.8, b));
 webOp = lerp(0.95, webOp, smoothstep(0.03, 0.3, b));
 float rayOp = lerp(1.0, 0.92, b);
 float tipFade = 1 - smoothstep(0.97, 1.0, b);
@@ -824,7 +835,8 @@ float3 look = normalize(Rel);
 float3 sunWay = float3(-0.161, -0.441, 0.883);
 float backlit = saturate(max(dot(look, sunWay) * 1.4 - 0.2, look.z * 1.2));
 float finArea = max(webCut, ray * tipFade);
-Opac = lerp(Opac, max(Opac, 0.96 * finArea), 0.75 * backlit);
+// 0.3.5: backlit, a little less solid (0.85 of the way, was 0.96 at three quarters), so some glow still comes through.
+Opac = lerp(Opac, max(Opac, 0.85 * finArea), 0.6 * backlit);
 float lumF = dot(col, float3(0.3, 0.59, 0.11));
 col = lerp(col, saturate(lerp(float3(lumF, lumF, lumF), col, 1.3)), 0.5 * backlit);
 Rough = lerp(0.42, 0.22, ray);
