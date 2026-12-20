@@ -1218,10 +1218,18 @@ TArray<FSeaPiece> FSeaLayout::BuildPieces(bool bWithGeometry) const
 			for (const FCoralSpot& Spot : CoralPlan(O, Seed))
 			{
 				const SeaShapes::ECoral Kind = CoralKind(Kinds.IsValidIndex(Spot.Kind) ? Kinds[Spot.Kind] : FString());
-				const float S = Spot.Size;
 				const float X = Spot.At.X, Y = Spot.At.Y;
 				float Up = 1.f;
 				const float Here = Stand(X, Y, Up);
+				// 0.3.1: nothing grows to within 60 cm of the surface. Coral stands up to about 1.2 times its size, so on
+				// a shallow rock top it is made smaller, or left out where there is little room. (Which piece it goes in
+				// still follows the plan's size, so the editor's build and the game agree on the names.)
+				const float Room = -60.f - Here;
+				if (Room < 0.4f * Spot.Size)
+				{
+					continue;
+				}
+				const float S = FMath::Min(Spot.Size, Room / 1.2f);
 				// On rock or the wreck, only where there is something to stand on all round: a spot on a thin beam
 				// or the very edge of a rock has a drop close by, and whatever stood there would hang over it, so it
 				// is skipped. The sea floor itself, steep as the drop-off is, always counts as firm.
