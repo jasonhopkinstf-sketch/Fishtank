@@ -356,6 +356,7 @@ return float3(0.0, fish * (1.0 - isRay), ray * isRay);
 	//   straight up; further out the surface mirrors the water below), easing into the water's colour towards the
 	//   horizon, so there is no line where the surface meets the water;
 	// - the sun's glow where it shines through, at its angle under water (bent from 62 to 69 degrees up).
+	// 0.3.3: brighter and bluer, a visible sun (core, halo, wide glow and slowly turning rays) and a quicker sparkle.
 	// Rel is this point less the camera's position. Outputs: colour, and Opac.
 	const TCHAR* SurfaceCode = TEXT(R"(
 float2 p = Pos.xy / 100.0;
@@ -379,15 +380,29 @@ float nz[3] = { 0.0, 0.0, 0.0 };
 }
 float swell = nz[0] * 0.5 + nz[1] * 0.33 + nz[2] * 0.17;
 float threads = pow(saturate(1.0 - abs(nz[1] - nz[2]) * 3.0), 5.0) * saturate(swell * 1.6 - 0.2);
+// 0.3.3: a second, finer shimmer of sparkles that runs quicker than the swell, so the surface visibly moves.
+float sparkle = pow(saturate(1.0 - abs(nz[2] - nz[0]) * 4.5), 9.0) * (0.6 + 0.4 * sin(Time * 1.7 + nz[1] * 9.0));
 // Fine detail fades towards the horizon, before it shrinks to a shimmer.
 float detail = smoothstep(0.08, 0.5, up);
 float window = smoothstep(0.42, 0.8, up);
-float3 water = float3(0.1, 0.4, 0.74);
-float3 sky = float3(0.55, 0.86, 1.0) * (2.2 + 1.6 * up) * (0.75 + 0.5 * lerp(0.5, swell, detail));
-sky += float3(0.85, 0.97, 1.0) * threads * detail * 2.4;
+float3 water = float3(0.1, 0.42, 0.78);
+// 0.3.3: the window was a pale (0.55, 0.86, 1) that, once the camera's exposure settled on it, read as dull grey-blue.
+// Now a saturated bright sky-blue, brighter where the swell lifts it, with white-cyan threads and sparkles.
+float3 sky = float3(0.22, 0.66, 1.0) * (1.7 + 1.3 * up) * (0.75 + 0.5 * lerp(0.5, swell, detail));
+sky += float3(0.8, 0.95, 1.0) * (threads * 2.6 + sparkle * 1.8) * detail;
+// The sun shining through, at its angle under water (bent from 62 to 69 degrees up): a white-hot core, a warm halo and
+// a wide glow, so it shows from most upward views (0.3.0's glow was only a few degrees wide), and rays fanning out
+// from it that turn slowly with the swell.
 float3 toSun = float3(-0.121, -0.332, 0.935);
 float sunAt = saturate(dot(v, toSun));
-sky += float3(1.0, 0.97, 0.88) * (pow(sunAt, 80.0) * 6.0 + pow(sunAt, 10.0) * 0.8);
+float core = pow(sunAt, 600.0);
+float halo = pow(sunAt, 60.0);
+float wide = pow(sunAt, 7.0);
+float3 ax = normalize(cross(toSun, float3(0.0, 0.0, 1.0)));
+float3 ay = cross(toSun, ax);
+float ang = atan2(dot(v, ay), dot(v, ax));
+float rays = pow(0.5 + 0.5 * sin(ang * 17.0 + swell * 5.0 + Time * 0.15), 3.0) * (0.6 + 0.4 * sin(ang * 5.0 - Time * 0.1));
+sky += float3(1.0, 0.95, 0.82) * (core * 40.0 + halo * 5.0 + wide * 1.4 + rays * wide * 1.6);
 // Outside the window, the surface is a dim mirror of the water, still moving a little.
 float3 mirror = water * (0.85 + 0.3 * lerp(0.5, swell, detail)) * lerp(1.0, 1.6, smoothstep(0.1, 0.42, up));
 Opac = lerp(1.0, 0.9, window);
