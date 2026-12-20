@@ -13,8 +13,8 @@
 namespace
 {
 	/**
-	 * 0.3.3: fish further than this (cm) stop being drawn (fading from Start; bigger fish up to 30% further). The
-	 * water is about 90% faded at 45 m and 94% at 55 m, so they are gone into the blue by then.
+	 * 0.3.3: fish further than End (cm) stop being drawn (bigger fish up to 30% further; Start is where a material
+	 * that fades would begin). The water is about 90% faded at 45 m and 94% at 55 m, so they are gone into the blue.
 	 */
 	constexpr float FishCullStart = 4200.f;
 	constexpr float FishCullEnd = 5500.f;
@@ -77,7 +77,7 @@ void ASeaLife::Build(const FSeaLayout& InLayout)
 		// 0.3.3: below quality level 2, no fish casts a shadow: a moving fish's shadow has to be drawn again every
 		// frame wherever it falls (about 0.5 to 1 ms with the big schools in view).
 		S.Mesh->SetCastShadow((Sp->Look.Length > 30.f || Sp->Body == TEXT("ray")) && FishtankQuality::Level() >= 2);
-		// 0.3.3: fish fade out past FishCullStart and stop being drawn past FishCullEnd (a phone's are nearer): the
+		// 0.3.3: fish stop being drawn past FishCullEnd (a phone's nearer): the
 		// water hides almost everything beyond about 50 m anyway, and every fish was drawn however far off, each
 		// about a thousand triangles, three times a frame (depth, colour and motion). With the big schools across the
 		// bay that was millions of triangles for fish no one could see: expected about 1 to 2 ms on the PC.

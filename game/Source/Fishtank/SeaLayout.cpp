@@ -997,7 +997,7 @@ bool FSeaLayout::SideSpot(const FCoralSpot& Spot, FVector3f& OutAt, FVector3f& O
 	const FSeaObstacle& R = Obstacles[Spot.Rock];
 	const FVector3f Radii(R.Radii);
 	const int32 Detail = RockDetail(R);
-	auto Surface = [&](const FVector3f& D) { return SeaShapes::RockPoint(Radii, R.Seed, R.Roughness, Detail, D, R.Undercut); };
+	auto Surface = [&](const FVector3f& Toward) { return SeaShapes::RockPoint(Radii, R.Seed, R.Roughness, Detail, Toward, R.Undercut); };
 	const FVector3f D = Spot.Dir.GetSafeNormal(UE_SMALL_NUMBER, FVector3f::UpVector);
 	const FVector3f Here = Surface(D);
 	// Which way is out: across two nearby points of the surface.

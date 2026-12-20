@@ -309,7 +309,7 @@ return o * h * h * 60.0;
 float3 c = Col.rgb;
 float grey = dot(c, float3(0.3, 0.59, 0.11));
 c = saturate(lerp(grey.xxx, c, 1.6));
-c = saturate(pow(c, 1.2) * 1.2);
+c = saturate(pow(c, float3(1.2, 1.2, 1.2)) * 1.2);
 float depth = max(-Pos.z / 100.0, 0.0);
 float bright = saturate((max(c.r, max(c.g, c.b)) - 0.55) * 2.5);
 Glow = c * bright * (0.1 * exp(-depth / 25.0) + 0.3 * smoothstep(8.0, 30.0, depth));

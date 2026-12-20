@@ -248,22 +248,22 @@ void AFishtankGameMode::StartPlay()
 	//   shadows one step down: Lumen was the biggest single cost in 0.2.1's tests (18 to 33 frames a second with it
 	//   off), likely 5 to 8 ms here. The phone itself draws with Unreal's mobile renderer, which has no Lumen, so this
 	//   is also closer to what the phone shows.
-	const int32 Level = FishtankQuality::Level();
+	const int32 QualityLevel = FishtankQuality::Level();
 	const TCHAR* const Two = TEXT("2");
 	const TCHAR* const One = TEXT("1");
 	const TCHAR* Quality[][2] = {
-		{ TEXT("sg.ShadowQuality"), Level >= 1 ? Two : One },
-		{ TEXT("sg.GlobalIlluminationQuality"), Level >= 1 ? Two : One },
-		{ TEXT("sg.ReflectionQuality"), Level >= 1 ? Two : One },
+		{ TEXT("sg.ShadowQuality"), QualityLevel >= 1 ? Two : One },
+		{ TEXT("sg.GlobalIlluminationQuality"), QualityLevel >= 1 ? Two : One },
+		{ TEXT("sg.ReflectionQuality"), QualityLevel >= 1 ? Two : One },
 		// 0.2.7: a phone draws fewer pixels, scaled up (it was 75%; 0.3.3 levels as above).
-		{ TEXT("r.ScreenPercentage"), Level >= 2 ? TEXT("85") : (Level == 1 ? TEXT("75") : TEXT("70")) },
+		{ TEXT("r.ScreenPercentage"), QualityLevel >= 2 ? TEXT("85") : (QualityLevel == 1 ? TEXT("75") : TEXT("70")) },
 		{ TEXT("r.Lumen.ScreenProbeGather.DownsampleFactor"), TEXT("32") },
 		// 0.3.0: the light shafts come from the volumetric fog; below level 2 there is none (SpawnWater), and this
 		// coarser grid is kept for tests that turn it on.
-		{ TEXT("r.VolumetricFog.GridPixelSize"), Level >= 2 ? nullptr : TEXT("16") },
-		{ TEXT("r.VolumetricFog.GridSizeZ"), Level >= 2 ? nullptr : TEXT("64") },
+		{ TEXT("r.VolumetricFog.GridPixelSize"), QualityLevel >= 2 ? nullptr : TEXT("16") },
+		{ TEXT("r.VolumetricFog.GridSizeZ"), QualityLevel >= 2 ? nullptr : TEXT("64") },
 	};
-	UE_LOG(LogFishtank, Display, TEXT("Quality level %d"), Level);
+	UE_LOG(LogFishtank, Display, TEXT("Quality level %d"), QualityLevel);
 	for (const auto& Q : Quality)
 	{
 		if (!Q[1])
