@@ -122,7 +122,8 @@ void AFishPawn::SetBody(UStaticMesh* Mesh, UMaterialInterface* Material, float I
 	BaseSpeed = FMath::Max(Speed * 2.5f, 250.f);
 	Movement->MaxSpeed = BaseSpeed;
 	Body->SetSphereRadius(FMath::Clamp(Length * 0.28f, 8.f, 60.f));
-	Arm->TargetArmLength = FMath::Clamp(Length * 5.f, 180.f, 600.f);
+	ArmLength = FMath::Clamp(Length * 5.f, 180.f, 600.f);
+	SetView(View); // the camera's distance goes with the fish's size
 	Look->ClearInstances();
 	Look->SetStaticMesh(Mesh);
 	Look->SetMaterial(0, Material);
@@ -148,6 +149,45 @@ void AFishPawn::HoldAt(const FVector& Location, const FRotator& View)
 	BodyRot = FRotator(0.f, View.Yaw, 0.f);
 }
 
+const TCHAR* AFishPawn::ViewName(int32 Index)
+{
+	switch (Index)
+	{
+	case 1: return TEXT("Close behind");
+	case 2: return TEXT("Side-on");
+	case 3: return TEXT("Slow orbit");
+	default: return TEXT("Behind");
+	}
+}
+
+void AFishPawn::SetView(int32 Index)
+{
+	View = ((Index % NumViews) + NumViews) % NumViews;
+	// Behind and close behind follow where you look (the control rotation), as before. Side-on and the orbit are
+	// turned here each frame instead (see Tick), so they keep their angle to the fish whichever way you look.
+	Arm->bUsePawnControlRotation = View <= 1;
+	switch (View)
+	{
+	case 1:
+		Arm->TargetArmLength = ArmLength * 0.45f;
+		Arm->SocketOffset = FVector(0.f, 0.f, 20.f);
+		break;
+	case 2:
+		Arm->TargetArmLength = ArmLength * 0.8f;
+		Arm->SocketOffset = FVector(0.f, 0.f, 10.f);
+		break;
+	case 3:
+		Arm->TargetArmLength = ArmLength * 1.1f;
+		Arm->SocketOffset = FVector(0.f, 0.f, 10.f);
+		OrbitYaw = static_cast<float>(BodyRot.Yaw); // start from behind the fish
+		break;
+	default:
+		Arm->TargetArmLength = ArmLength;
+		Arm->SocketOffset = FVector(0.f, 0.f, 45.f);
+		break;
+	}
+}
+
 const FSeaLayout* AFishPawn::LayoutNow() const
 {
 	const UWorld* World = GetWorld();
@@ -159,7 +199,7 @@ void AFishPawn::TravelTo(const FVector2D& Spot)
 {
 	// Inside the part of the sea you may swim in.
 	TravelGoal = FVector2D(FMath::Clamp(Spot.X, Bounds.Min.X, Bounds.Max.X), FMath::Clamp(Spot.Y, Bounds.Min.Y, Bounds.Max.Y));
-	TravelZ = GetActorLocation().Z;
+	TravelZ = static_cast<float>(GetActorLocation().Z);
 	StuckTime = 0.f;
 	bTravelling = true;
 }
@@ -233,6 +273,11 @@ void AFishPawn::Tick(float Dt)
 			UGameUserSettings* G = GEngine ? GEngine->GetGameUserSettings() : nullptr;
 			SetWindowed(G && G->GetFullscreenMode() != EWindowMode::Windowed);
 		}
+		// 0.3.0: V changes the camera view.
+		if (PC->WasInputKeyJustPressed(EKeys::V))
+		{
+			NextView();
+		}
 		float Dx = 0.f, Dy = 0.f;
 		// 0.3.0: while the pointer is showing (the big map is open, to click a spot) the mouse moves the pointer, not you.
 		if (!PC->bShowMouseCursor)
@@ -293,6 +338,17 @@ void AFishPawn::Tick(float Dt)
 	BodyRot = FMath::RInterpTo(BodyRot, FRotator(FMath::Clamp(Want.Pitch, -70.f, 70.f), Want.Yaw, 0.f), Dt, 5.f);
 	Bank = FMath::FInterpTo(Bank, FMath::Clamp(-Turn * 6.f, -35.f, 35.f), Dt, 4.f);
 	Look->SetWorldRotation(FRotator(BodyRot.Pitch, BodyRot.Yaw, Bank));
+	// 0.3.0: side-on looks at the fish's left flank, a little from above; the orbit circles it slowly (about 30
+	// seconds round). The arm's rotation lag smooths both as the fish turns.
+	if (View == 2)
+	{
+		Arm->SetWorldRotation(FRotator(-10.f, BodyRot.Yaw + 90.f, 0.f));
+	}
+	else if (View == 3)
+	{
+		OrbitYaw = FMath::Fmod(OrbitYaw + 12.f * Dt, 360.f);
+		Arm->SetWorldRotation(FRotator(-15.f, OrbitYaw, 0.f));
+	}
 	// Beat the tail faster when swimming hard.
 	if (Look->GetInstanceCount() > 0)
 	{

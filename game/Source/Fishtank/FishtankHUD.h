@@ -50,5 +50,9 @@ private:
 	// 0.3.0: where the big map was drawn, for a click or tap on it; and whether the pointer is out for it (PC).
 	FBox2D BigMapBox = FBox2D(ForceInit);
 	bool bMapPointer = false;
+	// 0.3.0 camera views: the view last seen, how long its name has left on screen, and the phone's View tap box.
+	int32 ShownView = 0;
+	float ViewNameTime = 0.f;
+	FBox2D ViewBox = FBox2D(ForceInit);
 	float SmoothDt = 1.f / 60.f;
 };

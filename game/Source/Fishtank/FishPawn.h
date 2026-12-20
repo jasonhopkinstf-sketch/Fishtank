@@ -49,6 +49,14 @@ public:
 	/** Where it is swimming to (cm), while IsTravelling. */
 	FVector2D GetTravelTarget() const { return TravelGoal; }
 
+	/** 0.3.0 camera views: 0 behind (as before), 1 close behind, 2 side-on, 3 a slow orbit. V (or the View tap) cycles. */
+	static constexpr int32 NumViews = 4;
+	void SetView(int32 Index);
+	void NextView() { SetView(View + 1); }
+	int32 GetView() const { return View; }
+	/** The view's name, for the HUD. */
+	static const TCHAR* ViewName(int32 Index);
+
 	virtual void Tick(float DeltaSeconds) override;
 	virtual UPawnMovementComponent* GetMovementComponent() const override;
 
@@ -84,6 +92,11 @@ private:
 	float Bank = 0.f;
 	float Phase = 0.f;
 	bool bHeld = false;
+
+	// 0.3.0 camera views.
+	int32 View = 0;
+	float ArmLength = 260.f; // the behind view's distance, from the fish's size
+	float OrbitYaw = 0.f;    // the slow orbit's way round, degrees
 
 	// 0.3.0 travel to a spot on the map.
 	bool bTravelling = false;

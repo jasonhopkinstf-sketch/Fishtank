@@ -136,6 +136,13 @@ void AFishtankHUD::Tick(float DeltaSeconds)
 			{
 				bBigMap = true;
 			}
+			else if (ViewBox.bIsValid && ViewBox.IsInside(At))
+			{
+				if (AFishPawn* Fish = Cast<AFishPawn>(PlayerOwner->GetPawn()))
+				{
+					Fish->NextView();
+				}
+			}
 			else if (HelpBox.bIsValid && HelpBox.IsInside(At))
 			{
 				bShowControls = !bShowControls;
@@ -143,6 +150,16 @@ void AFishtankHUD::Tick(float DeltaSeconds)
 		}
 		bTouchWasDown = bDown;
 	}
+	// 0.3.0: when the camera view changes (V, the View tap, or -FTView), its name shows for 2 seconds.
+	if (const AFishPawn* Fish = PlayerOwner ? Cast<AFishPawn>(PlayerOwner->GetPawn()) : nullptr)
+	{
+		if (Fish->GetView() != ShownView)
+		{
+			ShownView = Fish->GetView();
+			ViewNameTime = 2.f;
+		}
+	}
+	ViewNameTime = FMath::Max(0.f, ViewNameTime - DeltaSeconds);
 	SmoothDt = FMath::Lerp(SmoothDt, FMath::Max(DeltaSeconds, 0.0001f), 0.05f);
 }
 
@@ -200,6 +217,29 @@ void AFishtankHUD::DrawHUD()
 		GetTextSize(Fps, Fw, Fh, GEngine->GetMediumFont(), Scale * 1.2f);
 		const float Fx = bPhone ? (Canvas->ClipX - Fw) * 0.5f : 20.f * Scale;
 		DrawText(Fps, Ink, Fx, 20.f * Scale, GEngine->GetMediumFont(), Scale * 1.2f);
+	}
+	// 0.3.0: on a phone, a small View tap box at the top, under the frame rate, changes the camera view.
+	if (bPhone)
+	{
+		const TCHAR* ViewLabel = TEXT("View");
+		float Vw = 0.f, Vh = 0.f;
+		GetTextSize(ViewLabel, Vw, Vh, GEngine->GetMediumFont(), Scale * 1.2f);
+		const float Vx = (Canvas->ClipX - Vw) * 0.5f, Vy = 20.f * Scale + 45.f * Scale;
+		const float Margin = 14.f * Scale;
+		DrawRect(Panel, Vx - Margin, Vy - Margin * 0.6f, Vw + 2.f * Margin, Vh + 1.2f * Margin);
+		DrawText(ViewLabel, Ink, Vx, Vy, GEngine->GetMediumFont(), Scale * 1.2f);
+		ViewBox = FBox2D(FVector2D(Vx - Margin, Vy - Margin * 0.6f), FVector2D(Vx + Vw + Margin, Vy + Vh + Margin * 0.6f));
+	}
+	// The view's name, for 2 seconds after it changes, a third of the way down the screen.
+	if (ViewNameTime > 0.f)
+	{
+		const FString Name = FString::Printf(TEXT("View: %s"), AFishPawn::ViewName(ShownView));
+		float Nw = 0.f, Nh = 0.f;
+		GetTextSize(Name, Nw, Nh, GEngine->GetMediumFont(), Scale * 1.6f);
+		const float Nx = (Canvas->ClipX - Nw) * 0.5f, Ny = Canvas->ClipY * 0.3f;
+		const FLinearColor Fade(1.f, 1.f, 1.f, FMath::Clamp(ViewNameTime / 0.5f, 0.f, 1.f));
+		DrawRect(Panel * Fade, Nx - 16.f * Scale, Ny - 8.f * Scale, Nw + 32.f * Scale, Nh + 16.f * Scale);
+		DrawText(Name, Ink * Fade, Nx, Ny, GEngine->GetMediumFont(), Scale * 1.6f);
 	}
 	if (bShowControls)
 	{
@@ -369,14 +409,18 @@ void AFishtankHUD::DrawControls(float Scale)
 		TEXT("Swim:  W forward,  S back,  A and D sideways"),
 		TEXT("Up and down:  Space up,  C or Ctrl down"),
 		TEXT("Faster:  hold Shift"),
-		TEXT("Map:  M      Frame rate:  F      Full screen:  F11      Hide this:  H      Quit:  Esc"),
+		TEXT("Map:  M,  then click a spot to swim there (any key stops)"),
+		TEXT("Camera view:  V"),
+		TEXT("Frame rate:  F      Full screen:  F11      Hide this:  H      Quit:  Esc"),
 	};
 	// 0.2.7: a phone has thumb sticks, not keys. The box sits top-left, clear of the left stick.
 	static const TCHAR* PhoneLines[] = {
 		TEXT("Left stick:  swim forward, back and sideways"),
 		TEXT("Right stick:  turn, and look up or down"),
 		TEXT("Up and down:  look that way and swim"),
-		TEXT("Map:  tap it      Hide this:  tap it"),
+		TEXT("Map:  tap it,  then tap a spot to swim there"),
+		TEXT("Camera view:  tap View at the top"),
+		TEXT("Hide this:  tap it"),
 	};
 	const bool bPhone = FishtankPhone::IsPhone();
 	const TCHAR* const* Lines = bPhone ? PhoneLines : PcLines;
