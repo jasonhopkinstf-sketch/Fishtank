@@ -10,6 +10,15 @@ class UTexture2D;
 /** 0.3.0: the kinds of marker on the maps. Each has its own colour and shape. */
 enum class EMapMark : uint8 { School, Octopus, Shark, Boat, Target };
 
+/** 0.3.1: a place name on the big map: its text, size and where its middle is drawn (screen). */
+struct FMapLabel
+{
+	FString Text;
+	FVector2D C = FVector2D::ZeroVector;
+	float W = 0.f;
+	float H = 0.f;
+};
+
 /**
  * What is drawn over the sea (0.2.0): the controls in the bottom-left corner (0.3.1: three short lines; H shows the
  * full list, then hides it), a map of the cove in the top-right with you on it (M makes it big), and how deep you
@@ -33,8 +42,11 @@ private:
 	void DrawControls(float Scale, bool bFull);
 	/** 0.3.0: one marker, R across (half its size), centred on At (screen). */
 	void DrawMarker(EMapMark Kind, const FVector2D& At, float R);
-	/** 0.3.0: what each marker means, in the big map's bottom-left corner. */
-	void DrawLegend(float X, float Y, float Size, float TextScale);
+	/** 0.3.0: what each marker means. 0.3.1: small, beside the big map where there is room, or else in the map's
+	 *  corner that covers no place name (or the least of them). */
+	void DrawLegend(float X, float Y, float Size, float Pad, float TextScale, const TArray<FMapLabel>& Labels);
+	/** 0.3.1: moves overlapping place names apart, keeping them inside the map (Min to Max, screen). */
+	static void SpreadLabels(TArray<FMapLabel>& Labels, const FVector2D& Min, const FVector2D& Max, float Gap);
 	/** 0.3.0: a spot picked on the big map: the fish swims there by itself. */
 	void PickSpot(const FVector2D& Screen);
 	/** 0.3.0: the boat's prompt (board, or leave and look around), in a box at the bottom middle. Returns the box. */
