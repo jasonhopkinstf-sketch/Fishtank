@@ -804,6 +804,16 @@ webOp = lerp(0.95, webOp, smoothstep(0.03, 0.3, b));
 float rayOp = lerp(1.0, 0.92, b);
 float tipFade = 1 - smoothstep(0.97, 1.0, b);
 Opac = saturate(max(max(webOp * webCut, rimEdge * 0.95), ray * rayOp * tipFade));
+// 0.3.4: seen against the light (looking up toward the sun or the bright surface), the tail showed the glare through
+// its webbing and read as pale and washed out. Backlit, the webbing is nearly solid (within the fin's own outline, so
+// its edge keeps its shape) and its colour a little richer. Rel is this point less the camera's position.
+float3 look = normalize(Rel);
+float3 sunWay = float3(-0.161, -0.441, 0.883);
+float backlit = saturate(max(dot(look, sunWay) * 1.4 - 0.2, look.z * 1.2));
+float finArea = max(webCut, ray * tipFade);
+Opac = lerp(Opac, max(Opac, 0.96 * finArea), 0.75 * backlit);
+float lumF = dot(col, float3(0.3, 0.59, 0.11));
+col = lerp(col, saturate(lerp(float3(lumF, lumF, lumF), col, 1.3)), 0.5 * backlit);
 Rough = lerp(0.42, 0.22, ray);
 return col;
 )");
@@ -1002,8 +1012,11 @@ return float3(0.0, wave + flutter, 0.0);
 			M->TwoSided = true;
 			M->BlendMode = BLEND_Translucent;
 			M->TranslucencyLightingMode = TLM_Surface;
+			// 0.3.4: Rel (this point less the camera's position), so the webbing can be more solid against the light.
+			UMaterialExpressionWorldPosition* Rel = Node<UMaterialExpressionWorldPosition>(M, -900, 700);
+			Rel->WorldPositionShaderOffset = WPT_CameraRelative;
 			UMaterialExpressionCustom* C = Custom(M, HeroFinCode, CMOT_Float3,
-				{ FPin(TEXT("UV"), Node<UMaterialExpressionTextureCoordinate>(M, -900, 400)), FPin(TEXT("Col"), Node<UMaterialExpressionVertexColor>(M, -900, 200)) },
+				{ FPin(TEXT("UV"), Node<UMaterialExpressionTextureCoordinate>(M, -900, 400)), FPin(TEXT("Col"), Node<UMaterialExpressionVertexColor>(M, -900, 200)), FPin(TEXT("Rel"), Rel) },
 				{ TPair<FString, ECustomMaterialOutputType>(TEXT("Opac"), CMOT_Float1), TPair<FString, ECustomMaterialOutputType>(TEXT("Rough"), CMOT_Float1) });
 			UMaterialEditingLibrary::ConnectMaterialProperty(C, TEXT(""), MP_BaseColor);
 			UMaterialEditingLibrary::ConnectMaterialProperty(C, TEXT("Opac"), MP_Opacity);
