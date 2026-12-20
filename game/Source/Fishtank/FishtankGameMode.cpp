@@ -47,8 +47,36 @@ namespace
 	// 0.3.1: a phone draws no volumetric fog (see SpawnWater), so it has none of the sun's light scattered in the
 	// water: its fog is this much brighter to make up for it.
 	constexpr float PhoneFogLift = 1.25f;
-	constexpr float ShallowFog = 0.5f;
-	constexpr float DeepFog = 0.75f;
+	// 0.3.3: a little thicker (was 0.5 and 0.75), because the water now starts FogClear metres from the camera: about
+	// the same is seen far off (90% faded at 45 m, as before), but what is near keeps its own colours.
+	constexpr float ShallowFog = 0.58f;
+	constexpr float DeepFog = 0.85f;
+	/**
+	 * 0.3.3: the strong blue cast. The water's fog started at the camera, so even coral and fish 3 to 5 m away were a
+	 * fifth water colour, and the light from the water all round (the sky light, seeing the deep-blue dome, and the
+	 * blue fill light) tinted everything close as well. Now the fog starts this far out (cm) and fades in from there,
+	 * so near things show their own warm colours and only distance and depth turn them blue, gradually.
+	 */
+	constexpr float FogClear = 500.f;
+	/** 0.3.3: the light from the water all round is tinted warmer than the dome it sees, so shaded rock isn't lilac. */
+	const FLinearColor SkyTint(1.f, 0.85f, 0.7f);
+	/** 0.3.3: the sun is slightly warm (was a cool 0.92, 0.97, 1), so lit coral and sand look sunny. */
+	const FLinearColor SunColour(1.f, 0.93f, 0.8f);
+	/** 0.3.3: the fill from the open water is paler (was 0.32, 0.62, 1), so the shaded sides keep their colour. */
+	const FLinearColor FillColour(0.7f, 0.84f, 1.f);
+	constexpr float FillIntensity = 1.2f;
+
+	/** Sets a float setting on a component by name, so this compiles whatever the engine version calls public. */
+	bool SetFloatByName(UObject* Obj, const TCHAR* Name, float Value)
+	{
+		if (FFloatProperty* Prop = Obj ? FindFProperty<FFloatProperty>(Obj->GetClass(), Name) : nullptr)
+		{
+			Prop->SetPropertyValue_InContainer(Obj, Value);
+			return true;
+		}
+		UE_LOG(LogFishtank, Warning, TEXT("No setting called %s"), Name);
+		return false;
+	}
 }
 
 AFishtankGameMode::AFishtankGameMode()
@@ -393,9 +421,10 @@ void AFishtankGameMode::SpawnWater()
 	if (UDirectionalLightComponent* L = Cast<UDirectionalLightComponent>(Sun->GetLightComponent()))
 	{
 		L->SetMobility(EComponentMobility::Movable);
-		L->SetIntensity(13.f);
-		L->SetLightColor(FLinearColor(0.92f, 0.97f, 1.f));
-		L->SetVolumetricScatteringIntensity(bPhone ? 2.5f : 4.f);
+		L->SetIntensity(14.f);
+		L->SetLightColor(SunColour);
+		// 0.3.3: the shafts a little less strong close up (was 4), as the water near the camera reads clearer now.
+		L->SetVolumetricScatteringIntensity(bPhone ? 2.5f : 3.5f);
 		L->bCastVolumetricShadow = !bPhone;
 		L->SetDynamicShadowDistanceMovableLight(9000.f);
 		// How wide the sun is, which sets how soft its shadows are. 0.1.x used 4 degrees for soft underwater
@@ -443,6 +472,7 @@ void AFishtankGameMode::SpawnWater()
 		S->Intensity = 1.9f;
 		S->LowerHemisphereColor = FLinearColor(0.02f, 0.07f, 0.15f);
 		S->bLowerHemisphereIsBlack = false;
+		S->LightColor = SkyTint.ToFColor(true);
 	}
 	Sky->FinishSpawning(FTransform::Identity);
 	if (USkyLightComponent* S = Sky->GetLightComponent())
@@ -458,8 +488,8 @@ void AFishtankGameMode::SpawnWater()
 	if (UDirectionalLightComponent* L = Cast<UDirectionalLightComponent>(Fill->GetLightComponent()))
 	{
 		L->SetMobility(EComponentMobility::Movable);
-		L->SetIntensity(1.3f);
-		L->SetLightColor(FLinearColor(0.32f, 0.62f, 1.f));
+		L->SetIntensity(FillIntensity);
+		L->SetLightColor(FillColour);
 		L->SetCastShadows(false);
 		L->SetVolumetricScatteringIntensity(0.f);
 		L->SetAtmosphereSunLight(false);
@@ -479,17 +509,23 @@ void AFishtankGameMode::SpawnWater()
 		F->SetFogHeightFalloff(0.03f);
 		F->SetFogInscatteringColor(ShallowWater);
 		F->SetFogMaxOpacity(1.f);
-		F->SetStartDistance(0.f);
+		F->SetStartDistance(FogClear);
 		// 0.3.1: no volumetric fog on a phone. It was the light shafts' cost there: a grid of cells through the
 		// water, each lit by the sun through the caustics light function, every frame. The phone keeps the plain
 		// height fog (a little brighter, PhoneFogLift) and the caustics on the bottom.
 		F->SetVolumetricFog(!IsOff(TEXT("volfog")) && !bPhone);
 		F->SetVolumetricFogScatteringDistribution(0.75f);
-		F->SetVolumetricFogAlbedo(FColor(150, 215, 255));
+		// 0.3.3: bluer (was 150, 215, 255), since the sun is warmer now: the far water stays a clear deep blue.
+		F->SetVolumetricFogAlbedo(FColor(120, 196, 255));
+		// 0.3.3: the volumetric fog (the light shafts) also starts out from the camera and fades in, as the height fog
+		// does (Unreal 5.1 and later; by name, with a warning in the log if this engine has no such setting).
+		SetFloatByName(F, TEXT("VolumetricFogStartDistance"), FogClear * 0.6f);
+		SetFloatByName(F, TEXT("VolumetricFogNearFadeInDistance"), FogClear);
 		F->SetVolumetricFogExtinctionScale(0.8f * Density);
 		// The shafts reach further on a PC; a phone works out a shorter stretch of water.
 		F->SetVolumetricFogDistance(bPhone ? 3500.f : 8000.f);
 		F->SetVisibility(!IsOff(TEXT("fog")));
+		F->MarkRenderStateDirty();
 	}
 
 	// The surface seen from below.
@@ -580,7 +616,7 @@ void AFishtankGameMode::SetDepthLight()
 	const float F = FMath::Clamp(FMath::Exp(-Depth / 34.f), 0.4f, 1.f);
 	if (FillLight)
 	{
-		FillLight->SetIntensity(1.3f * F);
+		FillLight->SetIntensity(FillIntensity * F);
 	}
 	if (SkyLight)
 	{

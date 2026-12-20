@@ -397,15 +397,19 @@ return (0.38 + 0.62 * caus) * shafts * fade;
 
 	// The water all round, that the sky light sees. 0.3.0: deep blue rather than teal, with the bright window of sky
 	// overhead and the sun's glow in it (the direction towards the sun set in FishtankGameMode::SpawnWater).
+	// 0.3.3: less saturated, and the lower half is the warm light the sunlit sand throws back up rather than deep blue:
+	// the sky light lit every shaded side and underside with this dome, which tinted near rock, coral and fish blue.
 	const TCHAR* DomeCode = TEXT(R"(
 float3 d = normalize(Pos);
 float up = d.z;
-float3 deep = float3(0.002, 0.018, 0.06);
-float3 shallow = float3(0.07, 0.36, 0.78);
-float3 c = lerp(deep, shallow, saturate(up * 0.8 + 0.35));
-c += float3(0.6, 0.9, 1.0) * pow(saturate(up), 10.0) * 3.0;
+float3 below = float3(0.11, 0.1, 0.085);
+float3 side = float3(0.1, 0.3, 0.55);
+float3 top = float3(0.4, 0.66, 0.92);
+float3 c = lerp(below, side, smoothstep(-0.55, 0.1, up));
+c = lerp(c, top, smoothstep(0.15, 0.85, up));
+c += float3(0.85, 0.93, 1.0) * pow(saturate(up), 10.0) * 2.6;
 float3 toSun = float3(-0.161, -0.441, 0.883);
-c += float3(1.0, 0.95, 0.85) * pow(saturate(dot(d, toSun)), 40.0) * 4.0;
+c += float3(1.0, 0.93, 0.8) * pow(saturate(dot(d, toSun)), 40.0) * 4.0;
 return c;
 )");
 
