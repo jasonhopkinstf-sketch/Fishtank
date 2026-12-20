@@ -12,6 +12,8 @@ The first section is a cove shaped like Matheson Bay at Leigh, made into a warm-
 
 Controls: mouse to look, **W A S D** to swim, **Space** up, **C** or **Ctrl** down, **Shift** to sprint, **Esc** to quit.
 
+On a phone: put a finger down anywhere and drag. Left or right turns, up or down climbs or dives, and the further you drag the faster you swim; let go to glide to a stop. The camera follows behind by itself. Tap the map, View, help or boat boxes as before. `bTouchSticks=True` in `Config/DefaultGame.ini` (or `-FTSticks`) brings back the two thumb sticks.
+
 If something fails, the window opens the log; copy all of it and send it to Claude.
 
 ## Play without Unreal
