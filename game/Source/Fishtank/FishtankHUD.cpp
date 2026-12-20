@@ -836,7 +836,7 @@ void AFishtankHUD::PlaceLabels(TArray<FMapLabel>& Labels, const TArray<FBox2D>& 
 		// Where it may go, best first: on its spot, then just above, below, right of or left of it (clear of a marker
 		// on the spot), then the corners, then further up or down. The two edge names only slide along their edge.
 		const float Dx = L.W * 0.5f + Margin + Clear, Dy = L.H * 0.5f + Margin * 0.5f + Clear;
-		TArray<FVector2D, TInlineAllocator<12>> Offsets;
+		TArray<FVector2D> Offsets;
 		if (L.bEdge)
 		{
 			for (const float K : { 0.f, 0.35f, -0.35f, 0.7f, -0.7f, 1.05f, -1.05f })
