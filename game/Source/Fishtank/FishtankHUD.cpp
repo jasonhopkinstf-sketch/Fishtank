@@ -7,6 +7,7 @@
 #include "Engine/World.h"
 #include "FishPawn.h"
 #include "FishtankGameMode.h"
+#include "GlassBoat.h"
 #include "Framework/Application/SlateApplication.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
@@ -121,6 +122,7 @@ void AFishtankHUD::Tick(float DeltaSeconds)
 		if (bDown && !bTouchWasDown)
 		{
 			const FVector2D At(Tx, Ty);
+			AFishPawn* Fish = Cast<AFishPawn>(PlayerOwner->GetPawn());
 			if (bBigMap)
 			{
 				if (BigMapBox.bIsValid && BigMapBox.IsInside(At))
@@ -132,16 +134,21 @@ void AFishtankHUD::Tick(float DeltaSeconds)
 					bBigMap = false;
 				}
 			}
+			else if (Fish && Fish->IsAboard() && LeaveBox.bIsValid && LeaveBox.IsInside(At))
+			{
+				Fish->LeaveBoat();
+			}
+			else if (Fish && Fish->CanBoard() && BoardBox.bIsValid && BoardBox.IsInside(At))
+			{
+				Fish->BoardBoat();
+			}
 			else if (MapBox.bIsValid && MapBox.IsInside(At))
 			{
 				bBigMap = true;
 			}
-			else if (ViewBox.bIsValid && ViewBox.IsInside(At))
+			else if (Fish && !Fish->IsAboard() && ViewBox.bIsValid && ViewBox.IsInside(At))
 			{
-				if (AFishPawn* Fish = Cast<AFishPawn>(PlayerOwner->GetPawn()))
-				{
-					Fish->NextView();
-				}
+				Fish->NextView();
 			}
 			else if (HelpBox.bIsValid && HelpBox.IsInside(At))
 			{
@@ -218,8 +225,22 @@ void AFishtankHUD::DrawHUD()
 		const float Fx = bPhone ? (Canvas->ClipX - Fw) * 0.5f : 20.f * Scale;
 		DrawText(Fps, Ink, Fx, 20.f * Scale, GEngine->GetMediumFont(), Scale * 1.2f);
 	}
-	// 0.3.0: on a phone, a small View tap box at the top, under the frame rate, changes the camera view.
-	if (bPhone)
+	// 0.3.0 glass-bottom boat: by it at the surface, the prompt to board; aboard, how to leave and look around.
+	const AFishPawn* Fish = PlayerOwner ? Cast<AFishPawn>(PlayerOwner->GetPawn()) : nullptr;
+	BoardBox = FBox2D(ForceInit);
+	LeaveBox = FBox2D(ForceInit);
+	ViewBox = FBox2D(ForceInit);
+	if (Fish && Fish->IsAboard())
+	{
+		LeaveBox = DrawBoatPrompt(bPhone ? TEXT("Leave boat") : TEXT("E  leave the boat      Look around:  mouse, touchpad or arrow keys"), Scale);
+	}
+	else if (Fish && Fish->CanBoard())
+	{
+		BoardBox = DrawBoatPrompt(TEXT("Tap / press E to board"), Scale);
+	}
+	// 0.3.0: on a phone, a small View tap box at the top, under the frame rate, changes the camera view (not
+	// aboard the boat, which has its own).
+	if (bPhone && !(Fish && Fish->IsAboard()))
 	{
 		const TCHAR* ViewLabel = TEXT("View");
 		float Vw = 0.f, Vh = 0.f;
@@ -363,6 +384,10 @@ void AFishtankHUD::DrawMap(const FSeaLayout& Layout, float X, float Y, float Siz
 			MarkAt(EMapMark::Octopus, W);
 		}
 	}
+	if (const AGlassBoat* Boat = Mode ? Mode->GetBoat() : nullptr)
+	{
+		MarkAt(EMapMark::Boat, Boat->GetActorLocation());
+	}
 	if (bLabels)
 	{
 		DrawLegend(X, Y, Size, TextScale);
@@ -411,6 +436,7 @@ void AFishtankHUD::DrawControls(float Scale)
 		TEXT("Faster:  hold Shift"),
 		TEXT("Map:  M,  then click a spot to swim there (any key stops)"),
 		TEXT("Camera view:  V"),
+		TEXT("Glass-bottom boat:  swim up under it and press E;  E again to leave"),
 		TEXT("Frame rate:  F      Full screen:  F11      Hide this:  H      Quit:  Esc"),
 	};
 	// 0.2.7: a phone has thumb sticks, not keys. The box sits top-left, clear of the left stick.
@@ -420,6 +446,7 @@ void AFishtankHUD::DrawControls(float Scale)
 		TEXT("Up and down:  look that way and swim"),
 		TEXT("Map:  tap it,  then tap a spot to swim there"),
 		TEXT("Camera view:  tap View at the top"),
+		TEXT("Glass-bottom boat:  swim up under it and tap to board"),
 		TEXT("Hide this:  tap it"),
 	};
 	const bool bPhone = FishtankPhone::IsPhone();
@@ -511,6 +538,7 @@ void AFishtankHUD::DrawLegend(float X, float Y, float Size, float TextScale)
 		{ EMapMark::School, TEXT("School of fish") },
 		{ EMapMark::Shark, TEXT("Shark") },
 		{ EMapMark::Octopus, TEXT("Octopus") },
+		{ EMapMark::Boat, TEXT("Glass-bottom boat") },
 		{ EMapMark::Target, TEXT("Where you're swimming to") },
 	};
 	UFont* Font = GEngine->GetSmallFont();
@@ -533,4 +561,18 @@ void AFishtankHUD::DrawLegend(float X, float Y, float Size, float TextScale)
 		DrawMarker(Rows[i].Kind, FVector2D(Left + 10.f * TextScale, Ry + Line * 0.5f), R);
 		DrawText(Rows[i].Text, Ink, Left + 26.f * TextScale, Ry + 2.f * TextScale, Font, TextScale);
 	}
+}
+
+FBox2D AFishtankHUD::DrawBoatPrompt(const FString& Text, float Scale)
+{
+	UFont* Font = GEngine->GetMediumFont();
+	const float TextScale = Scale * 1.3f;
+	float W = 0.f, H = 0.f;
+	GetTextSize(Text, W, H, Font, TextScale);
+	const float X = (Canvas->ClipX - W) * 0.5f, Y = Canvas->ClipY * 0.72f;
+	const float Margin = 16.f * Scale;
+	const FBox2D Box(FVector2D(X - Margin, Y - Margin * 0.7f), FVector2D(X + W + Margin, Y + H + Margin * 0.7f));
+	DrawRect(Panel, Box.Min.X, Box.Min.Y, Box.Max.X - Box.Min.X, Box.Max.Y - Box.Min.Y);
+	DrawText(Text, BoatColour, X, Y, Font, TextScale);
+	return Box;
 }

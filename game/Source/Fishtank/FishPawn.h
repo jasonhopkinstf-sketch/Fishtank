@@ -13,6 +13,7 @@ class UStaticMesh;
 class UMaterialInterface;
 class APlayerController;
 class FSeaLayout;
+class AGlassBoat;
 
 /**
  * The player: a fish. Mouse or touchpad turns, and so do the arrow keys or Q and E (0.2.0). W and S swim forward
@@ -52,10 +53,20 @@ public:
 	/** 0.3.0 camera views: 0 behind (as before), 1 close behind, 2 side-on, 3 a slow orbit. V (or the View tap) cycles. */
 	static constexpr int32 NumViews = 4;
 	void SetView(int32 Index);
-	void NextView() { SetView(View + 1); }
-	int32 GetView() const { return View; }
+	void NextView() { SetView(CameraView + 1); }
+	int32 GetView() const { return CameraView; }
 	/** The view's name, for the HUD. */
 	static const TCHAR* ViewName(int32 Index);
+
+	/**
+	 * 0.3.0 glass-bottom boat. Near the surface under or beside it you can board (E, or the HUD's tap); aboard, the
+	 * camera is in the boat looking down through its glass floor, the mouse, arrow keys or right stick look round,
+	 * and E (or the Leave boat tap) drops you back into the water under it.
+	 */
+	bool CanBoard() const { return bNearBoat; }
+	bool IsAboard() const { return Aboard.IsValid(); }
+	void BoardBoat();
+	void LeaveBoat();
 
 	virtual void Tick(float DeltaSeconds) override;
 	virtual UPawnMovementComponent* GetMovementComponent() const override;
@@ -68,6 +79,12 @@ private:
 	void StepTravel(float Dt, APlayerController* PC);
 	/** The sea's layout (for the floor's height), from the game mode; null if it didn't load. */
 	const FSeaLayout* LayoutNow() const;
+	/** The glass-bottom boat, from the game mode; null if there isn't one. */
+	AGlassBoat* BoatNow() const;
+	/** 0.3.0: one frame aboard the boat: look around, or leave. */
+	void StepAboard(float Dt, APlayerController* PC);
+	/** Where the fish waits under the boat, and comes back into the water. */
+	FVector SpotUnderBoat() const;
 
 	UPROPERTY(VisibleAnywhere)
 	TObjectPtr<USphereComponent> Body;
@@ -94,9 +111,16 @@ private:
 	bool bHeld = false;
 
 	// 0.3.0 camera views.
-	int32 View = 0;
+	int32 CameraView = 0;
 	float ArmLength = 260.f; // the behind view's distance, from the fish's size
 	float OrbitYaw = 0.f;    // the slow orbit's way round, degrees
+
+	// 0.3.0 the glass-bottom boat.
+	TWeakObjectPtr<AGlassBoat> Aboard;
+	bool bNearBoat = false;
+	bool bWasHidden = false; // hidden before boarding (-FTOff=player), so leaving doesn't show it
+	float BoatYaw = 0.f;     // where you look in the boat, from its bow (degrees)
+	float BoatPitch = -70.f;
 
 	// 0.3.0 travel to a spot on the map.
 	bool bTravelling = false;

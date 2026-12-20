@@ -13,6 +13,7 @@
 #include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
 #include "FishPawn.h"
+#include "GlassBoat.h"
 #include "HeroFish.h"
 #include "FishtankHUD.h"
 #include "FishtankSettings.h"
@@ -47,6 +48,11 @@ ASeaLife* AFishtankGameMode::GetLife() const
 ASeaCrawlers* AFishtankGameMode::GetCrawlers() const
 {
 	return Crawlers;
+}
+
+AGlassBoat* AFishtankGameMode::GetBoat() const
+{
+	return Boat;
 }
 
 void AFishtankGameMode::InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage)
@@ -124,6 +130,12 @@ void AFishtankGameMode::StartPlay()
 		{
 			Crawlers = World->SpawnActor<ASeaCrawlers>();
 			Crawlers->Build(Layout, Life);
+		}
+		// 0.3.0: the glass-bottom boat at the surface (-FTOff=boat leaves it out).
+		if (!IsOff(TEXT("boat")))
+		{
+			Boat = World->SpawnActor<AGlassBoat>();
+			Boat->Build(Layout);
 		}
 	}
 	SpawnWater();

@@ -9,6 +9,7 @@ class AFishPawn;
 class ASeaLife;
 class ASeaCrawlers;
 class AHeroFish;
+class AGlassBoat;
 class APostProcessVolume;
 class UDirectionalLightComponent;
 class UExponentialHeightFogComponent;
@@ -35,6 +36,8 @@ public:
 	/** 0.3.0, for the map's markers: the fish and the bottom life (either may be null when switched off). */
 	ASeaLife* GetLife() const;
 	ASeaCrawlers* GetCrawlers() const;
+	/** 0.3.0: the glass-bottom boat (null when switched off with -FTOff=boat). */
+	AGlassBoat* GetBoat() const;
 
 private:
 	void SpawnWater();
@@ -57,6 +60,8 @@ private:
 	TObjectPtr<ASeaLife> Life;
 	UPROPERTY()
 	TObjectPtr<ASeaCrawlers> Crawlers; // 0.2.4
+	UPROPERTY()
+	TObjectPtr<AGlassBoat> Boat; // 0.3.0
 	/** -FTHero: the detail test fish, held side-on in front of the camera (see HeroFish.h). */
 	UPROPERTY()
 	TObjectPtr<AHeroFish> Hero;

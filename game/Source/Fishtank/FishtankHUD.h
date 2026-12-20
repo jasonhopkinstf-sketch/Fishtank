@@ -35,6 +35,8 @@ private:
 	void DrawLegend(float X, float Y, float Size, float TextScale);
 	/** 0.3.0: a spot picked on the big map: the fish swims there by itself. */
 	void PickSpot(const FVector2D& Screen);
+	/** 0.3.0: the boat's prompt (board, or leave and look around), in a box at the bottom middle. Returns the box. */
+	FBox2D DrawBoatPrompt(const FString& Text, float Scale);
 
 	UPROPERTY(Transient)
 	TObjectPtr<UTexture2D> MapPicture;
@@ -54,5 +56,8 @@ private:
 	int32 ShownView = 0;
 	float ViewNameTime = 0.f;
 	FBox2D ViewBox = FBox2D(ForceInit);
+	// 0.3.0 glass-bottom boat: the phone's tap boxes for boarding and leaving.
+	FBox2D BoardBox = FBox2D(ForceInit);
+	FBox2D LeaveBox = FBox2D(ForceInit);
 	float SmoothDt = 1.f / 60.f;
 };

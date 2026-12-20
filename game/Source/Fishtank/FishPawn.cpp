@@ -9,6 +9,7 @@
 #include "GameFramework/SpringArmComponent.h"
 #include "FishtankGameMode.h"
 #include "FishtankSettings.h"
+#include "GlassBoat.h"
 #include "SeaLayout.h"
 #include "Engine/World.h"
 #include "InputCoreTypes.h"
@@ -123,7 +124,7 @@ void AFishPawn::SetBody(UStaticMesh* Mesh, UMaterialInterface* Material, float I
 	Movement->MaxSpeed = BaseSpeed;
 	Body->SetSphereRadius(FMath::Clamp(Length * 0.28f, 8.f, 60.f));
 	ArmLength = FMath::Clamp(Length * 5.f, 180.f, 600.f);
-	SetView(View); // the camera's distance goes with the fish's size
+	SetView(CameraView); // the camera's distance goes with the fish's size
 	Look->ClearInstances();
 	Look->SetStaticMesh(Mesh);
 	Look->SetMaterial(0, Material);
@@ -162,11 +163,11 @@ const TCHAR* AFishPawn::ViewName(int32 Index)
 
 void AFishPawn::SetView(int32 Index)
 {
-	View = ((Index % NumViews) + NumViews) % NumViews;
+	CameraView = ((Index % NumViews) + NumViews) % NumViews;
 	// Behind and close behind follow where you look (the control rotation), as before. Side-on and the orbit are
 	// turned here each frame instead (see Tick), so they keep their angle to the fish whichever way you look.
-	Arm->bUsePawnControlRotation = View <= 1;
-	switch (View)
+	Arm->bUsePawnControlRotation = CameraView <= 1;
+	switch (CameraView)
 	{
 	case 1:
 		Arm->TargetArmLength = ArmLength * 0.45f;
@@ -195,8 +196,114 @@ const FSeaLayout* AFishPawn::LayoutNow() const
 	return Mode ? Mode->GetLayout() : nullptr;
 }
 
+AGlassBoat* AFishPawn::BoatNow() const
+{
+	const UWorld* World = GetWorld();
+	const AFishtankGameMode* Mode = World ? World->GetAuthGameMode<AFishtankGameMode>() : nullptr;
+	return Mode ? Mode->GetBoat() : nullptr;
+}
+
+FVector AFishPawn::SpotUnderBoat() const
+{
+	const AGlassBoat* Boat = Aboard.Get();
+	if (!Boat)
+	{
+		return GetActorLocation();
+	}
+	const FVector B = Boat->GetActorLocation();
+	// 2.5 m down, or higher off the floor where rock comes up under the boat, and always under the surface.
+	float Z = -250.f;
+	if (const FSeaLayout* L = LayoutNow())
+	{
+		Z = FMath::Max(Z, L->GroundZ(B.X, B.Y) + 120.f);
+	}
+	Z = FMath::Min(Z, static_cast<float>(Bounds.Max.Z) - 30.f);
+	return FVector(FMath::Clamp(B.X, Bounds.Min.X, Bounds.Max.X), FMath::Clamp(B.Y, Bounds.Min.Y, Bounds.Max.Y), Z);
+}
+
+void AFishPawn::BoardBoat()
+{
+	AGlassBoat* Boat = BoatNow();
+	if (!Boat || Aboard.IsValid())
+	{
+		return;
+	}
+	Aboard = Boat;
+	bNearBoat = false;
+	bTravelling = false;
+	// The fish hides while you're aboard, or it would be in the way under the glass.
+	bWasHidden = IsHidden();
+	SetActorHiddenInGame(true);
+	Movement->StopMovementImmediately();
+	BoatYaw = 0.f;
+	BoatPitch = -70.f; // looking down through the glass
+	Boat->SetLook(BoatYaw, BoatPitch);
+	if (APlayerController* PC = Cast<APlayerController>(GetController()))
+	{
+		PC->SetViewTargetWithBlend(Boat, 0.8f);
+	}
+}
+
+void AFishPawn::LeaveBoat()
+{
+	AGlassBoat* Boat = Aboard.Get();
+	if (!Boat)
+	{
+		Aboard = nullptr;
+		return;
+	}
+	const FVector Spot = SpotUnderBoat();
+	const float Yaw = static_cast<float>(Boat->GetActorRotation().Yaw) + BoatYaw;
+	Aboard = nullptr;
+	SetActorLocation(Spot, false, nullptr, ETeleportType::TeleportPhysics);
+	SetActorHiddenInGame(bWasHidden);
+	// Back in the water facing the way you were looking, a little downwards.
+	BodyRot = FRotator(0.f, Yaw, 0.f);
+	if (APlayerController* PC = Cast<APlayerController>(GetController()))
+	{
+		PC->SetControlRotation(FRotator(-25.f, Yaw, 0.f));
+		PC->SetViewTargetWithBlend(this, 0.6f);
+	}
+}
+
+void AFishPawn::StepAboard(float Dt, APlayerController* PC)
+{
+	AGlassBoat* Boat = Aboard.Get();
+	if (PC && !bHeld)
+	{
+		if (PC->WasInputKeyJustPressed(EKeys::E))
+		{
+			LeaveBoat();
+			return;
+		}
+		// Looking round: the mouse or touchpad, the arrow keys, or the right stick (as when swimming).
+		const UFishtankSettings* S = GetDefault<UFishtankSettings>();
+		float Dx = 0.f, Dy = 0.f;
+		if (!PC->bShowMouseCursor)
+		{
+			PC->GetInputMouseDelta(Dx, Dy);
+		}
+		Dx *= S->MouseSensitivity;
+		Dy *= S->MouseSensitivity * (S->bInvertMouseY ? -1.f : 1.f);
+		auto Stick = [PC](const FKey& K) { const float V = PC->GetInputAnalogKeyState(K); return FMath::Abs(V) < 0.12f ? 0.f : V; };
+		const float KeyYaw = (PC->IsInputKeyDown(EKeys::Right) ? 1.f : 0.f) - (PC->IsInputKeyDown(EKeys::Left) ? 1.f : 0.f);
+		const float KeyPitch = (PC->IsInputKeyDown(EKeys::Up) ? 1.f : 0.f) - (PC->IsInputKeyDown(EKeys::Down) ? 1.f : 0.f);
+		BoatYaw = FMath::Fmod(BoatYaw + Dx * 1.2f + (KeyYaw + Stick(EKeys::Gamepad_RightX)) * 80.f * Dt, 360.f);
+		BoatPitch = FMath::Clamp(BoatPitch + Dy * 1.2f + (KeyPitch + Stick(EKeys::Gamepad_RightY)) * 50.f * Dt, -89.f, 15.f);
+	}
+	Boat->SetLook(BoatYaw, BoatPitch);
+	// The fish waits under the boat as it moves, so leaving puts you in the water right there.
+	SetActorLocation(SpotUnderBoat(), false, nullptr, ETeleportType::TeleportPhysics);
+	Movement->StopMovementImmediately();
+}
+
 void AFishPawn::TravelTo(const FVector2D& Spot)
 {
+	// A spot picked while aboard: back into the water first, then off.
+	if (Aboard.IsValid())
+	{
+		LeaveBoat();
+	}
 	// Inside the part of the sea you may swim in.
 	TravelGoal = FVector2D(FMath::Clamp(Spot.X, Bounds.Min.X, Bounds.Max.X), FMath::Clamp(Spot.Y, Bounds.Min.Y, Bounds.Max.Y));
 	TravelZ = static_cast<float>(GetActorLocation().Z);
@@ -273,6 +380,23 @@ void AFishPawn::Tick(float Dt)
 			UGameUserSettings* G = GEngine ? GEngine->GetGameUserSettings() : nullptr;
 			SetWindowed(G && G->GetFullscreenMode() != EWindowMode::Windowed);
 		}
+	}
+	// 0.3.0: aboard the glass-bottom boat the fish waits, hidden, under it; looking round is all there is to do.
+	if (Aboard.IsValid())
+	{
+		StepAboard(Dt, PC);
+		return;
+	}
+	AGlassBoat* Boat = BoatNow();
+	bNearBoat = Boat && Boat->CanBoardFrom(GetActorLocation());
+	if (PC && !bHeld)
+	{
+		// 0.3.0: E at the surface by the boat goes aboard (E also turns right, but not once aboard).
+		if (bNearBoat && PC->WasInputKeyJustPressed(EKeys::E))
+		{
+			BoardBoat();
+			return;
+		}
 		// 0.3.0: V changes the camera view.
 		if (PC->WasInputKeyJustPressed(EKeys::V))
 		{
@@ -340,11 +464,11 @@ void AFishPawn::Tick(float Dt)
 	Look->SetWorldRotation(FRotator(BodyRot.Pitch, BodyRot.Yaw, Bank));
 	// 0.3.0: side-on looks at the fish's left flank, a little from above; the orbit circles it slowly (about 30
 	// seconds round). The arm's rotation lag smooths both as the fish turns.
-	if (View == 2)
+	if (CameraView == 2)
 	{
 		Arm->SetWorldRotation(FRotator(-10.f, BodyRot.Yaw + 90.f, 0.f));
 	}
-	else if (View == 3)
+	else if (CameraView == 3)
 	{
 		OrbitYaw = FMath::Fmod(OrbitYaw + 12.f * Dt, 360.f);
 		Arm->SetWorldRotation(FRotator(-15.f, OrbitYaw, 0.f));
