@@ -11,6 +11,8 @@ class USphereComponent;
 class USpringArmComponent;
 class UStaticMesh;
 class UMaterialInterface;
+class APlayerController;
+class FSeaLayout;
 
 /**
  * The player: a fish. Mouse or touchpad turns, and so do the arrow keys or Q and E (0.2.0). W and S swim forward
@@ -34,6 +36,18 @@ public:
 	void SetBounds(const FBox& InBounds) { Bounds = InBounds; }
 	/** For screenshots: put the camera here and hold it. */
 	void HoldAt(const FVector& Location, const FRotator& View);
+	/** For a test run that swims (-FTMapGo): let go of the HoldAt hold, so the fish can move from that spot. */
+	void LetGo() { bHeld = false; }
+
+	/**
+	 * 0.3.0: swim by itself to a spot picked on the big map (cm, world X and Y), at a steady speed, turning to face
+	 * the way and keeping a safe height off the floor. Any stick or key stops it.
+	 */
+	void TravelTo(const FVector2D& Spot);
+	void StopTravel() { bTravelling = false; }
+	bool IsTravelling() const { return bTravelling; }
+	/** Where it is swimming to (cm), while IsTravelling. */
+	FVector2D GetTravelTarget() const { return TravelGoal; }
 
 	virtual void Tick(float DeltaSeconds) override;
 	virtual UPawnMovementComponent* GetMovementComponent() const override;
@@ -42,6 +56,11 @@ protected:
 	virtual void BeginPlay() override;
 
 private:
+	/** 0.3.0: one frame of swimming by itself to the spot picked on the map. */
+	void StepTravel(float Dt, APlayerController* PC);
+	/** The sea's layout (for the floor's height), from the game mode; null if it didn't load. */
+	const FSeaLayout* LayoutNow() const;
+
 	UPROPERTY(VisibleAnywhere)
 	TObjectPtr<USphereComponent> Body;
 
@@ -65,4 +84,10 @@ private:
 	float Bank = 0.f;
 	float Phase = 0.f;
 	bool bHeld = false;
+
+	// 0.3.0 travel to a spot on the map.
+	bool bTravelling = false;
+	FVector2D TravelGoal = FVector2D::ZeroVector;
+	float TravelZ = -300.f;   // the depth it set off at, kept where the floor allows
+	float StuckTime = 0.f;    // seconds spent hardly moving (pressed against rock)
 };

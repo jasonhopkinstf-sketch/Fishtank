@@ -33,6 +33,8 @@ private:
 	void DrawMarker(EMapMark Kind, const FVector2D& At, float R);
 	/** 0.3.0: what each marker means, in the big map's bottom-left corner. */
 	void DrawLegend(float X, float Y, float Size, float TextScale);
+	/** 0.3.0: a spot picked on the big map: the fish swims there by itself. */
+	void PickSpot(const FVector2D& Screen);
 
 	UPROPERTY(Transient)
 	TObjectPtr<UTexture2D> MapPicture;
@@ -45,5 +47,8 @@ private:
 	FBox2D MapBox = FBox2D(ForceInit);
 	FBox2D HelpBox = FBox2D(ForceInit);
 	bool bTouchWasDown = false;
+	// 0.3.0: where the big map was drawn, for a click or tap on it; and whether the pointer is out for it (PC).
+	FBox2D BigMapBox = FBox2D(ForceInit);
+	bool bMapPointer = false;
 	float SmoothDt = 1.f / 60.f;
 };

@@ -7,7 +7,10 @@
 #include "GameFramework/FloatingPawnMovement.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/SpringArmComponent.h"
+#include "FishtankGameMode.h"
 #include "FishtankSettings.h"
+#include "SeaLayout.h"
+#include "Engine/World.h"
 #include "InputCoreTypes.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Kismet/KismetSystemLibrary.h"
@@ -145,6 +148,72 @@ void AFishPawn::HoldAt(const FVector& Location, const FRotator& View)
 	BodyRot = FRotator(0.f, View.Yaw, 0.f);
 }
 
+const FSeaLayout* AFishPawn::LayoutNow() const
+{
+	const UWorld* World = GetWorld();
+	const AFishtankGameMode* Mode = World ? World->GetAuthGameMode<AFishtankGameMode>() : nullptr;
+	return Mode ? Mode->GetLayout() : nullptr;
+}
+
+void AFishPawn::TravelTo(const FVector2D& Spot)
+{
+	// Inside the part of the sea you may swim in.
+	TravelGoal = FVector2D(FMath::Clamp(Spot.X, Bounds.Min.X, Bounds.Max.X), FMath::Clamp(Spot.Y, Bounds.Min.Y, Bounds.Max.Y));
+	TravelZ = GetActorLocation().Z;
+	StuckTime = 0.f;
+	bTravelling = true;
+}
+
+void AFishPawn::StepTravel(float Dt, APlayerController* PC)
+{
+	const FVector P = GetActorLocation();
+	const FVector2D To(TravelGoal.X - P.X, TravelGoal.Y - P.Y);
+	const float Dist = To.Size();
+	if (Dist < 150.f)
+	{
+		bTravelling = false; // there
+		return;
+	}
+	const FVector2D Dir2 = To / Dist;
+	// How high the floor (or rock on it) is here and a little ahead, so the fish rises before a rock, not into it.
+	const float SafeHeight = 250.f;
+	float Ground = static_cast<float>(Bounds.Min.Z);
+	if (const FSeaLayout* L = LayoutNow())
+	{
+		for (const float Ahead : { 0.f, 300.f, 700.f })
+		{
+			Ground = FMath::Max(Ground, L->GroundZ(P.X + Dir2.X * Ahead, P.Y + Dir2.Y * Ahead));
+		}
+	}
+	// Keep the depth it set off at, unless the floor comes up; never above the surface.
+	const float WantZ = FMath::Min(FMath::Max(TravelZ, Ground + SafeHeight), static_cast<float>(Bounds.Max.Z) - 60.f);
+	float Climb = FMath::Clamp((WantZ - P.Z) / 300.f, -0.7f, 0.7f);
+	// Pressed against rock it barely moves: go up and over.
+	const float Speed = GetVelocity().Size();
+	StuckTime = Speed < BaseSpeed * 0.25f ? StuckTime + Dt : FMath::Max(0.f, StuckTime - Dt);
+	if (StuckTime > 1.5f)
+	{
+		Climb = 0.9f;
+	}
+	if (StuckTime > 8.f)
+	{
+		bTravelling = false; // can't get there; stop rather than push at the rock for ever
+		return;
+	}
+	const FVector Dir = FVector(Dir2.X, Dir2.Y, Climb).GetSafeNormal();
+	// A steady speed, easing off over the last few metres so it stops on the spot.
+	Movement->MaxSpeed = BaseSpeed * 1.4f;
+	AddMovementInput(Dir, FMath::Clamp(Dist / 400.f, 0.3f, 1.f));
+	// Turn the view to face the way it is going, so you see where you're headed.
+	if (PC)
+	{
+		const FRotator Way = Dir.Rotation();
+		FRotator View = FMath::RInterpTo(PC->GetControlRotation(), FRotator(FMath::Clamp(Way.Pitch, -30.f, 30.f), Way.Yaw, 0.f), Dt, 2.5f);
+		View.Roll = 0.f;
+		PC->SetControlRotation(View);
+	}
+}
+
 void AFishPawn::Tick(float Dt)
 {
 	Super::Tick(Dt);
@@ -165,7 +234,11 @@ void AFishPawn::Tick(float Dt)
 			SetWindowed(G && G->GetFullscreenMode() != EWindowMode::Windowed);
 		}
 		float Dx = 0.f, Dy = 0.f;
-		PC->GetInputMouseDelta(Dx, Dy);
+		// 0.3.0: while the pointer is showing (the big map is open, to click a spot) the mouse moves the pointer, not you.
+		if (!PC->bShowMouseCursor)
+		{
+			PC->GetInputMouseDelta(Dx, Dy);
+		}
 		Dx *= S->MouseSensitivity;
 		Dy *= S->MouseSensitivity * (S->bInvertMouseY ? -1.f : 1.f);
 		// 0.2.0: turning from the keyboard too, for a laptop with no mouse. Left/Right arrows or Q/E turn,
@@ -195,6 +268,15 @@ void AFishPawn::Tick(float Dt)
 		AddMovementInput(R.GetUnitAxis(EAxis::X), Fwd);
 		AddMovementInput(R.GetUnitAxis(EAxis::Y), Side);
 		AddMovementInput(FVector::UpVector, Up);
+		// 0.3.0: any stick or key that swims or turns stops a trip picked on the map.
+		if (bTravelling && (Fwd != 0.f || Side != 0.f || Up != 0.f || KeyYaw != 0.f || KeyPitch != 0.f || PadYaw != 0.f || PadPitch != 0.f))
+		{
+			bTravelling = false;
+		}
+	}
+	if (bTravelling && !bHeld)
+	{
+		StepTravel(Dt, PC);
 	}
 
 	// Stay in the sea: under the surface and inside the bay.

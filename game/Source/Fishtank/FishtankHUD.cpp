@@ -5,7 +5,9 @@
 #include "Engine/Font.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
+#include "FishPawn.h"
 #include "FishtankGameMode.h"
+#include "Framework/Application/SlateApplication.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "InputCoreTypes.h"
@@ -53,6 +55,7 @@ AFishtankHUD::AFishtankHUD()
 void AFishtankHUD::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	const bool bPhone = FishtankPhone::IsPhone();
 	if (PlayerOwner)
 	{
 		if (PlayerOwner->WasInputKeyJustPressed(EKeys::H))
@@ -67,10 +70,50 @@ void AFishtankHUD::Tick(float DeltaSeconds)
 		{
 			bShowFps = !bShowFps;
 		}
+		// 0.3.0: a click on the big map picks a spot to swim to; a click off it puts the map away.
+		if (!bPhone && bBigMap && PlayerOwner->WasInputKeyJustPressed(EKeys::LeftMouseButton))
+		{
+			float Mx = 0.f, My = 0.f;
+			if (PlayerOwner->GetMousePosition(Mx, My))
+			{
+				const FVector2D At(Mx, My);
+				if (BigMapBox.bIsValid && BigMapBox.IsInside(At))
+				{
+					PickSpot(At);
+				}
+				else
+				{
+					bBigMap = false;
+				}
+			}
+		}
+		// 0.3.0: on a PC the mouse pointer shows while the big map is open, so a spot can be clicked, and goes
+		// away again with the map, so the mouse turns the fish as before.
+		if (!bPhone && bBigMap != bMapPointer)
+		{
+			bMapPointer = bBigMap;
+			PlayerOwner->bShowMouseCursor = bBigMap;
+			if (bBigMap)
+			{
+				FInputModeGameAndUI Mode;
+				Mode.SetHideCursorDuringCapture(false);
+				Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+				PlayerOwner->SetInputMode(Mode);
+			}
+			else
+			{
+				PlayerOwner->SetInputMode(FInputModeGameOnly());
+				if (FSlateApplication::IsInitialized())
+				{
+					FSlateApplication::Get().SetAllUserFocusToGameViewport();
+				}
+			}
+		}
 	}
 	// 0.2.7: on a phone there are no keys, so a tap does it: on the small map for the big map (and anywhere to put
-	// it away), on the help box to hide it, and on the hint to bring it back.
-	if (PlayerOwner && FishtankPhone::IsPhone())
+	// it away), on the help box to hide it, and on the hint to bring it back. 0.3.0: a tap on the big map picks a
+	// spot to swim to (the map stays open to watch the trip); a tap off it puts it away.
+	if (PlayerOwner && bPhone)
 	{
 		float Tx = 0.f, Ty = 0.f;
 		bool bDown = false;
@@ -80,7 +123,14 @@ void AFishtankHUD::Tick(float DeltaSeconds)
 			const FVector2D At(Tx, Ty);
 			if (bBigMap)
 			{
-				bBigMap = false;
+				if (BigMapBox.bIsValid && BigMapBox.IsInside(At))
+				{
+					PickSpot(At);
+				}
+				else
+				{
+					bBigMap = false;
+				}
 			}
 			else if (MapBox.bIsValid && MapBox.IsInside(At))
 			{
@@ -94,6 +144,20 @@ void AFishtankHUD::Tick(float DeltaSeconds)
 		bTouchWasDown = bDown;
 	}
 	SmoothDt = FMath::Lerp(SmoothDt, FMath::Max(DeltaSeconds, 0.0001f), 0.05f);
+}
+
+void AFishtankHUD::PickSpot(const FVector2D& Screen)
+{
+	AFishPawn* Fish = PlayerOwner ? Cast<AFishPawn>(PlayerOwner->GetPawn()) : nullptr;
+	const FVector2D Box = BigMapBox.GetSize();
+	if (!Fish || Box.X <= 0.0 || Box.Y <= 0.0)
+	{
+		return;
+	}
+	// The map drawn backwards (see DrawMap's ToScreen): from the picture to the sea.
+	const FVector2D Span = MapArea.GetSize();
+	const FVector2D Spot(MapArea.Max.X - (Screen.X - BigMapBox.Min.X) / Box.X * Span.X, MapArea.Max.Y - (Screen.Y - BigMapBox.Min.Y) / Box.Y * Span.Y);
+	Fish->TravelTo(Spot);
 }
 
 void AFishtankHUD::DrawHUD()
@@ -114,8 +178,11 @@ void AFishtankHUD::DrawHUD()
 		}
 		if (bBigMap)
 		{
-			const float Size = Canvas->ClipY * 0.8f;
-			DrawMap(*Layout, (Canvas->ClipX - Size) * 0.5f, (Canvas->ClipY - Size) * 0.5f, Size, true);
+			// 0.3.0: a little smaller on a phone, to keep clear of the thumb sticks in the bottom corners.
+			const float Size = Canvas->ClipY * (bPhone ? 0.72f : 0.8f);
+			const float Bx = (Canvas->ClipX - Size) * 0.5f, By = (Canvas->ClipY - Size) * 0.5f;
+			DrawMap(*Layout, Bx, By, Size, true);
+			BigMapBox = FBox2D(FVector2D(Bx, By), FVector2D(Bx + Size, By + Size));
 		}
 		else
 		{
@@ -259,6 +326,15 @@ void AFishtankHUD::DrawMap(const FSeaLayout& Layout, float X, float Y, float Siz
 	if (bLabels)
 	{
 		DrawLegend(X, Y, Size, TextScale);
+		const TCHAR* Pick = FishtankPhone::IsPhone() ? TEXT("Tap a spot to swim there") : TEXT("Click a spot to swim there.  Any key stops.");
+		DrawText(Pick, Ink, X, Y - Pad - 34.f * TextScale, GEngine->GetMediumFont(), TextScale);
+	}
+	// 0.3.0: where you're swimming to, when a spot was picked on the big map.
+	const AFishPawn* Traveller = PlayerOwner ? Cast<AFishPawn>(PlayerOwner->GetPawn()) : nullptr;
+	if (Traveller && Traveller->IsTravelling())
+	{
+		const FVector2D Goal = Traveller->GetTravelTarget();
+		MarkAt(EMapMark::Target, FVector(Goal.X, Goal.Y, 0.0));
 	}
 
 	// You: an arrow pointing the way you face.
@@ -391,6 +467,7 @@ void AFishtankHUD::DrawLegend(float X, float Y, float Size, float TextScale)
 		{ EMapMark::School, TEXT("School of fish") },
 		{ EMapMark::Shark, TEXT("Shark") },
 		{ EMapMark::Octopus, TEXT("Octopus") },
+		{ EMapMark::Target, TEXT("Where you're swimming to") },
 	};
 	UFont* Font = GEngine->GetSmallFont();
 	const float Line = 22.f * TextScale;
