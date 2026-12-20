@@ -1087,6 +1087,14 @@ void AFishtankHUD::PlaceLabels(TArray<FMapLabel>& Labels, const TArray<FBox2D>& 
 			{
 				Offsets.Add(FVector2D(Kx[k] * Dx, Ky[k] * Dy));
 			}
+			// 0.3.5: more places further out (half a name sideways, then a second and third ring), so a name in a
+			// crowded corner can still find a spot clear of the others.
+			const float Hx[] = { 0.5f, -0.5f, 0.5f, -0.5f, 2.f, -2.f, 1.f, -1.f, 1.f, -1.f, 2.f, -2.f, 2.f, -2.f, 0.f, 0.f, 1.f, -1.f, 1.f, -1.f };
+			const float Hy[] = { -1.f, -1.f, 1.f, 1.f, 0.f, 0.f, -2.f, -2.f, 2.f, 2.f, -1.f, -1.f, 1.f, 1.f, -3.f, 3.f, -3.f, -3.f, 3.f, 3.f };
+			for (int32 k = 0; k < static_cast<int32>(UE_ARRAY_COUNT(Hx)); ++k)
+			{
+				Offsets.Add(FVector2D(Hx[k] * Dx, Hy[k] * Dy));
+			}
 		}
 		int32 Best = 0;
 		float BestScore = 0.f;
@@ -1097,9 +1105,16 @@ void AFishtankHUD::PlaceLabels(TArray<FMapLabel>& Labels, const TArray<FBox2D>& 
 			const FVector2D C = Keep(L, L.Anchor + Offsets[k]);
 			const FBox2D Box = BoxOf(L, C);
 			float Score = 0.f;
+			// 0.3.5: a spot where its backing would touch another name's, or come within a margin of it, is ruled out
+			// (it was only scored, so in a crowded corner such as the lagoon's two names could still end up stacked
+			// against each other); only if every spot is ruled out does the least overlap win.
+			const FBox2D Room(Box.Min - FVector2D(Margin, Margin), Box.Max + FVector2D(Margin, Margin));
 			for (const FBox2D& P : Placed)
 			{
-				Score += 8.f * OverlapArea(Box, P); // another name: worst
+				if (OverlapArea(Room, P) > 0.f)
+				{
+					Score += 1.0e7f + 8.f * OverlapArea(Room, P); // another name: never, if there is any other way
+				}
 			}
 			for (const FBox2D& A : Avoid)
 			{
@@ -1124,7 +1139,9 @@ void AFishtankHUD::PlaceLabels(TArray<FMapLabel>& Labels, const TArray<FBox2D>& 
 		Placed.Add(BoxOf(L, L.C));
 	}
 	// Anything still touching is pushed apart, with room for both backings between them.
-	SpreadLabels(Labels, Min, Max, Margin * 2.5f);
+	// 0.3.5: and a clear gap between the backings (2.5 margins left them a margin and a half apart up and down, which
+	// read as touching).
+	SpreadLabels(Labels, Min, Max, Margin * 4.f);
 }
 
 void AFishtankHUD::SpreadLabels(TArray<FMapLabel>& Labels, const FVector2D& Min, const FVector2D& Max, float Gap)
@@ -1140,7 +1157,7 @@ void AFishtankHUD::SpreadLabels(TArray<FMapLabel>& Labels, const FVector2D& Min,
 	{
 		Keep(L);
 	}
-	for (int32 Round = 0; Round < 24; ++Round)
+	for (int32 Round = 0; Round < 40; ++Round)
 	{
 		bool bMoved = false;
 		for (int32 i = 0; i < Labels.Num(); ++i)
