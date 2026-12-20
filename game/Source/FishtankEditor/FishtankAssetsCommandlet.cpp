@@ -273,6 +273,8 @@ return o * h * h * 60.0;
 	// 0.3.0: coral, sponges and anemones are painted richer and brighter than their vertex colours, and deeper
 	// down their brighter parts glow a little, as real coral fluoresces green, orange and red against the blue.
 	// Outputs: base colour, and Glow.
+	// 0.3.1: also Sub, the colour of light coming through a thin part (used by the swaying life, whose material is
+	// lit as foliage: anemones, fans and weed glow with the light behind them).
 	const TCHAR* LifeColourCode = TEXT(R"(
 float3 c = Col.rgb;
 float grey = dot(c, float3(0.3, 0.59, 0.11));
@@ -280,6 +282,23 @@ c = saturate(lerp(grey.xxx, c, 1.35) * 1.12);
 float depth = max(-Pos.z / 100.0, 0.0);
 float bright = saturate((max(c.r, max(c.g, c.b)) - 0.5) * 2.0);
 Glow = c * bright * (0.04 + 0.3 * smoothstep(8.0, 30.0, depth));
+Sub = saturate(c * 1.2 + 0.05) * exp(-depth / 38.0);
+return c;
+)");
+
+	// 0.3.1: kelp and weed. In 0.3.0 they showed as near-black silhouettes: dark brown paint, lit only on the side
+	// facing the sun, and seen mostly against the bright water. Now the paint is pushed to a richer, brighter green-gold,
+	// the plants are lit as foliage (light through the leaf: Sub, a yellower green), and they give a little light of
+	// their own, as thin weed glows with the light from above coming through it, fading with depth as the light does.
+	// Outputs: base colour, and Sub and Glow.
+	const TCHAR* PlantColourCode = TEXT(R"(
+float3 c = Col.rgb;
+float grey = dot(c, float3(0.3, 0.59, 0.11));
+c = saturate(lerp(grey.xxx, c, 1.4) * 1.45 + float3(0.03, 0.05, 0.0));
+float depth = max(-Pos.z / 100.0, 0.0);
+float fromAbove = exp(-depth / 38.0);
+Sub = saturate(c * float3(1.15, 1.35, 0.55) + float3(0.08, 0.12, 0.0)) * fromAbove;
+Glow = c * float3(0.95, 1.0, 0.6) * (0.14 + 0.1 * abs(Nrm.z)) * fromAbove;
 return c;
 )");
 
@@ -731,9 +750,15 @@ return float3(0.0, wave + flutter, 0.0);
 		M->TwoSided = true;
 		UMaterialExpressionCustom* Paint = Custom(M, LifeColourCode, CMOT_Float3,
 			{ FPin(TEXT("Col"), Node<UMaterialExpressionVertexColor>(M, -900, -200)), FPin(TEXT("Pos"), WorldPos(M, false)) },
-			{ TPair<FString, ECustomMaterialOutputType>(TEXT("Glow"), CMOT_Float3) }, -200);
+			{ TPair<FString, ECustomMaterialOutputType>(TEXT("Glow"), CMOT_Float3), TPair<FString, ECustomMaterialOutputType>(TEXT("Sub"), CMOT_Float3) }, -200);
 		UMaterialEditingLibrary::ConnectMaterialProperty(Paint, TEXT(""), MP_BaseColor);
 		UMaterialEditingLibrary::ConnectMaterialProperty(Paint, TEXT("Glow"), MP_EmissiveColor);
+		if (SwayCode)
+		{
+			// 0.3.1: what sways is thin (anemone arms, fans, weed), so it is lit as foliage: light shows through it.
+			M->SetShadingModel(MSM_TwoSidedFoliage);
+			UMaterialEditingLibrary::ConnectMaterialProperty(Paint, TEXT("Sub"), MP_SubsurfaceColor);
+		}
 		UMaterialEditingLibrary::ConnectMaterialProperty(Const(M, Roughness, 0), TEXT(""), MP_Roughness);
 		if (SwayCode)
 		{
@@ -741,6 +766,26 @@ return float3(0.0, wave + flutter, 0.0);
 				{ FPin(TEXT("Time"), Node<UMaterialExpressionTime>(M, -900, 300)), FPin(TEXT("UV"), Node<UMaterialExpressionTextureCoordinate>(M, -900, 400)), FPin(TEXT("Pos"), WorldPos(M, true)) }, {}, 300);
 			UMaterialEditingLibrary::ConnectMaterialProperty(Sway, TEXT(""), MP_WorldPositionOffset);
 		}
+		return M;
+	}
+
+	/** 0.3.1: kelp: painted green-gold by PlantColourCode, lit as foliage, swaying by SwayCode. */
+	UMaterial* PlantMaterial(const FString& Name, const TCHAR* SwayCode, float Roughness)
+	{
+		UMaterial* M = FreshMaterial(Name);
+		M->TwoSided = true;
+		M->SetShadingModel(MSM_TwoSidedFoliage);
+		UMaterialExpressionCustom* Paint = Custom(M, PlantColourCode, CMOT_Float3,
+			{ FPin(TEXT("Col"), Node<UMaterialExpressionVertexColor>(M, -900, -200)), FPin(TEXT("Pos"), WorldPos(M, false)),
+			  FPin(TEXT("Nrm"), Node<UMaterialExpressionVertexNormalWS>(M, -900, -100)) },
+			{ TPair<FString, ECustomMaterialOutputType>(TEXT("Sub"), CMOT_Float3), TPair<FString, ECustomMaterialOutputType>(TEXT("Glow"), CMOT_Float3) }, -200);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Paint, TEXT(""), MP_BaseColor);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Paint, TEXT("Sub"), MP_SubsurfaceColor);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Paint, TEXT("Glow"), MP_EmissiveColor);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Const(M, Roughness, 0), TEXT(""), MP_Roughness);
+		UMaterialExpressionCustom* Sway = Custom(M, SwayCode, CMOT_Float3,
+			{ FPin(TEXT("Time"), Node<UMaterialExpressionTime>(M, -900, 300)), FPin(TEXT("UV"), Node<UMaterialExpressionTextureCoordinate>(M, -900, 400)), FPin(TEXT("Pos"), WorldPos(M, true)) }, {}, 300);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Sway, TEXT(""), MP_WorldPositionOffset);
 		return M;
 	}
 
@@ -765,7 +810,7 @@ return float3(0.0, wave + flutter, 0.0);
 			Out.Add(ESeaSurface::Wreck, M);
 		}
 		{
-			UMaterial* M = PaintedMaterial(TEXT("M_SeaKelp"), KelpSwayCode, 0.55f);
+			UMaterial* M = PlantMaterial(TEXT("M_SeaKelp"), KelpSwayCode, 0.6f);
 			Finish(M);
 			Out.Add(ESeaSurface::Kelp, M);
 		}
