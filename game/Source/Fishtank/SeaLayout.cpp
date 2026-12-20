@@ -227,7 +227,18 @@ namespace
 		if (S == TEXT("tube")) return ECoral::Tube;
 		if (S == TEXT("sponge")) return ECoral::Sponge;
 		if (S == TEXT("weed")) return ECoral::Weed;
+		// 0.3.4: new shapes.
+		if (S == TEXT("staghorn")) return ECoral::Staghorn;
+		if (S == TEXT("plate")) return ECoral::Plate;
+		if (S == TEXT("finger")) return ECoral::Finger;
+		if (S == TEXT("whip")) return ECoral::Whip;
 		return ECoral::Branch;
+	}
+
+	/** 0.3.4: a coral area's "phoneKeep" (a phone draws one in every this many; 1 all), FSeaLayout::PhoneCoralKeep if unset. */
+	int32 PhoneKeep(const TSharedPtr<FJsonObject>& O)
+	{
+		return FMath::Clamp(static_cast<int32>(Num(O, TEXT("phoneKeep"), FSeaLayout::PhoneCoralKeep)), 1, 10);
 	}
 
 	int32 Pattern(const FString& S)
@@ -1269,12 +1280,14 @@ TArray<FSeaPiece> FSeaLayout::BuildPieces(bool bWithGeometry) const
 	// 0.3.1: the coral piece a planned coral goes in, by kind, size, cell and whether a phone draws it (see
 	// FSeaLayout::CoralCell): its index in Pieces, made the first time it is asked for.
 	TMap<FString, int32> CoralPieces;
-	auto CoralPieceFor = [&Pieces, &CoralPieces](int32 F, const FCoralSpot& Spot, SeaShapes::ECoral Kind) -> int32
+	// 0.3.4: Keep is the area's "phoneKeep": a phone draws one coral in every Keep (1 draws them all; the default is
+	// PhoneCoralKeep), so the reef round the start can keep most of its coral on a phone while the far reef thins out.
+	auto CoralPieceFor = [&Pieces, &CoralPieces](int32 F, const FCoralSpot& Spot, SeaShapes::ECoral Kind, int32 Keep) -> int32
 	{
 		using SeaShapes::ECoral;
-		const bool bSoft = Kind == ECoral::Anemone || Kind == ECoral::Fan || Kind == ECoral::Weed;
+		const bool bSoft = Kind == ECoral::Anemone || Kind == ECoral::Fan || Kind == ECoral::Weed || Kind == ECoral::Finger || Kind == ECoral::Whip;
 		const bool bBig = !bSoft && Spot.Size >= BigCoral;
-		const bool bMore = Spot.Index % PhoneCoralKeep != 0;
+		const bool bMore = Keep > 1 && Spot.Index % Keep != 0;
 		const int32 Cx = FMath::Clamp(FMath::FloorToInt(Spot.At.X / CoralCell) + 20, 0, 99);
 		const int32 Cy = FMath::Clamp(FMath::FloorToInt(Spot.At.Y / CoralCell) + 20, 0, 99);
 		const FString Name = FString::Printf(TEXT("%s%s_%02d_%02d_%02d"), bSoft ? TEXT("Soft") : (bBig ? TEXT("Reef") : TEXT("Coral")), bMore ? TEXT("More") : TEXT(""), F, Cx, Cy);
@@ -1328,9 +1341,10 @@ TArray<FSeaPiece> FSeaLayout::BuildPieces(bool bWithGeometry) const
 			{
 				TArray<FString> Kinds;
 				O->TryGetStringArrayField(TEXT("kinds"), Kinds);
+				const int32 Keep = PhoneKeep(O);
 				for (const FCoralSpot& Spot : CoralPlan(O, Seed))
 				{
-					CoralPieceFor(F, Spot, CoralKind(Kinds.IsValidIndex(Spot.Kind) ? Kinds[Spot.Kind] : FString()));
+					CoralPieceFor(F, Spot, CoralKind(Kinds.IsValidIndex(Spot.Kind) ? Kinds[Spot.Kind] : FString()), Keep);
 				}
 			}
 			else if (Type == TEXT("kina"))
@@ -1398,6 +1412,7 @@ TArray<FSeaPiece> FSeaLayout::BuildPieces(bool bWithGeometry) const
 			{
 				Colours.Add(FLinearColor(0.8f, 0.3f, 0.5f));
 			}
+			const int32 Keep = PhoneKeep(O);
 			for (const FCoralSpot& Spot : CoralPlan(O, Seed))
 			{
 				const SeaShapes::ECoral Kind = CoralKind(Kinds.IsValidIndex(Spot.Kind) ? Kinds[Spot.Kind] : FString());
@@ -1420,7 +1435,7 @@ TArray<FSeaPiece> FSeaLayout::BuildPieces(bool bWithGeometry) const
 					const FQuat4f Spin(FVector3f::UpVector, 2.f * PI * SeaNoise::Rand(Spot.Index + 90, Seed));
 					const FQuat4f Tilt = FQuat4f::FindBetweenNormals(FVector3f::UpVector, Grow);
 					Thing.Transform(FTransform3f(Tilt * Spin, On - Grow * (S * 0.14f)));
-					Pieces[CoralPieceFor(F, Spot, Kind)].Mesh.Append(Thing);
+					Pieces[CoralPieceFor(F, Spot, Kind, Keep)].Mesh.Append(Thing);
 					continue;
 				}
 				const float X = Spot.At.X, Y = Spot.At.Y;
@@ -1457,7 +1472,7 @@ TArray<FSeaPiece> FSeaLayout::BuildPieces(bool bWithGeometry) const
 				// Sunk a little into the surface, more on a slope, so no edge of it hangs in the water.
 				const float Z = Here - S * (0.08f + 0.25f * (1.f - Up));
 				Thing.Transform(FTransform3f(FRotator3f(0.f, 360.f * SeaNoise::Rand(Spot.Index + 90, Seed), 0.f), FVector3f(X, Y, Z)));
-				Pieces[CoralPieceFor(F, Spot, Kind)].Mesh.Append(Thing);
+				Pieces[CoralPieceFor(F, Spot, Kind, Keep)].Mesh.Append(Thing);
 			}
 		}
 		else if (Type == TEXT("kina") || Type == TEXT("crustaceans"))
