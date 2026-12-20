@@ -14,7 +14,8 @@ namespace
 	// Paint, carried in the vertex colours (M_SeaBoat paints with them).
 	const FLinearColor TopsideBlue(0.08f, 0.25f, 0.55f);
 	const FLinearColor HullWhite(0.85f, 0.86f, 0.82f);
-	const FLinearColor Antifoul(0.45f, 0.1f, 0.08f);
+	// 0.3.3: a bright painted coral-red (was a dark 0.45, 0.1, 0.08): from below the hull read as a dark slab.
+	const FLinearColor Antifoul(0.85f, 0.24f, 0.18f);
 	const FLinearColor Wood(0.42f, 0.28f, 0.16f);
 	const FLinearColor SeatWood(0.6f, 0.45f, 0.3f);
 	const FLinearColor CanopyWhite(0.92f, 0.92f, 0.88f);
@@ -232,7 +233,9 @@ AGlassBoat::AGlassBoat()
 	Hull = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Hull"));
 	Hull->SetupAttachment(Base);
 	Hull->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	Hull->SetCastShadow(true); // its shadow on the sand shows where it is from below
+	// 0.3.3: no shadow. Its hard-edged rectangle on the sand looked like a slab lying there, and through the glass the
+	// boat's own shadow framed the view; its painted underside now shows where it is from below.
+	Hull->SetCastShadow(false);
 
 	Glass = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Glass"));
 	Glass->SetupAttachment(Base);

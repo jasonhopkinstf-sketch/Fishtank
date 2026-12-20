@@ -23,6 +23,11 @@ struct FISHTANK_API FSeaMesh
 	void Quad(int32 A, int32 B, int32 Cc, int32 D);
 	/** Smooth normals from the triangles (corners shared between triangles are averaged). */
 	void ComputeNormals();
+	/**
+	 * 0.3.3: softens shading without moving any corner: each normal is averaged with its neighbours' Passes times.
+	 * Rock read as faceted where its noise was finer than its triangles; this blurs those creases in the light.
+	 */
+	void SmoothNormals(int32 Passes);
 	void Append(const FSeaMesh& Other);
 	void Transform(const FTransform3f& T);
 	bool IsEmpty() const { return I.Num() == 0; }
@@ -46,8 +51,16 @@ namespace SeaNoise
 /** The shapes the sea is built from. Sizes in centimetres; Seed makes each rock its own. */
 namespace SeaShapes
 {
-	/** A rock: a sphere stretched to Radii, then broken up so no two are alike. Detail is how finely it is cut (3 to 5). */
-	FISHTANK_API FSeaMesh Rock(const FVector3f& Radii, int32 Seed, float Roughness = 0.35f, int32 Detail = 4);
+	/**
+	 * A rock: a sphere stretched to Radii, then broken up so no two are alike. Detail is how finely it is cut (3 to 5).
+	 * 0.3.3: Undercut (0 to 0.5) pulls in the lower part and widens the top a little, for overhangs and ledges.
+	 */
+	FISHTANK_API FSeaMesh Rock(const FVector3f& Radii, int32 Seed, float Roughness = 0.35f, int32 Detail = 4, float Undercut = 0.f);
+	/**
+	 * 0.3.3: the point of that rock's surface in the direction Dir (a unit vector), in the rock's own frame: the same
+	 * point Rock puts a corner at, so life can be set on a rock's sides. The mesh between corners is within a few cm.
+	 */
+	FISHTANK_API FVector3f RockPoint(const FVector3f& Radii, int32 Seed, float Roughness, int32 Detail, const FVector3f& Dir, float Undercut = 0.f);
 	/**
 	 * An arch: a ring of rock standing on edge, sunk into the floor so its opening is above the sand. Hole is the
 	 * radius of the opening, Thick the radius of the rock around it.

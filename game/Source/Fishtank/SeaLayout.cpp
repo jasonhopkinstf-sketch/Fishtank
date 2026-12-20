@@ -601,25 +601,53 @@ float FSeaLayout::GroundZ(float X, float Y) const
 	return Z;
 }
 
-void FSeaLayout::AddRock(int32 Feature, const FVector2D& At, const FVector& Radii, float Yaw, float Sink, bool bPile, float Lift, int32 Seed, float Roughness)
+namespace
+{
+	/** How finely a rock the layout placed is cut (SeaShapes::Rock's Detail), from its size. */
+	int32 RockDetail(const FSeaObstacle& O)
+	{
+		// 0.3.3: cut finer (was 5 above 5 m and 4 above 1.5 m): Nanite draws the extra triangles cheaply, and the rock
+		// no longer shows facets.
+		const float Largest = O.Radii.GetMax();
+		return Largest > 350.f ? 5 : (Largest > 120.f ? 4 : 3);
+	}
+}
+
+void FSeaLayout::AddRock(int32 Feature, const FVector2D& At, const FVector& Radii, float Yaw, float Sink, bool bPile, float Lift, int32 Seed, float Roughness, float Undercut, float CapVary)
 {
 	const float Base = bPile ? GroundZ(At.X, At.Y) : SeabedZ(At.X, At.Y);
 	FVector R = Radii;
-	float CentreZ = Base + static_cast<float>(R.Z) * (1.f - 2.f * Sink) + Lift;
+	float S = Sink;
 	// 0.3.1: no rock reaches the surface. SeaShapes::Rock pushes a point out by up to about 1 + 0.7 * Roughness of
-	// its radius, so the top is kept under RockTop with that much to spare: first by squashing the rock (down to a
-	// third of its height, which reads as a flat-topped reef block), then by sinking it further into the ground.
+	// its radius, so the top is kept under RockTop with that much to spare.
+	// 0.3.3: 0.3.1 squashed every rock that was too tall down to RockTop, so the reef's rocks all ended in flat tops at
+	// one height, like tables. Now each rock has its own ceiling: lower by up to CapVary, by a slow wave along the reef
+	// (about 20 m) and a little from rock to rock. A rock too tall for it is first sunk deeper, then shrunk whole (it
+	// keeps its rounded shape), and only squashed when it would have to shrink by more than 40%.
+	const float Wave = FMath::Clamp(0.5f + 0.8f * SeaNoise::Fbm(FVector3f(At.X / 2000.f, At.Y / 2000.f, 3.1f), 3, 4041), 0.f, 1.f);
+	const float Cap = RockTop - CapVary * (0.7f * Wave + 0.3f * SeaNoise::Rand(Seed, 4043));
 	const float Bulge = 1.f + 0.8f * Roughness;
-	if (CentreZ + static_cast<float>(R.Z) * Bulge > RockTop)
+	const float Room = Cap - Base - Lift;
+	auto Reach = [Bulge](float Height, float SinkBy) { return Height * (1.f - 2.f * SinkBy + Bulge); };
+	if (Reach(static_cast<float>(R.Z), S) > Room)
 	{
-		const float Fit = (RockTop - Base - Lift) / FMath::Max(1.f - 2.f * Sink + Bulge, 0.1f);
-		const float Height = FMath::Max(Fit, static_cast<float>(R.Z) * 0.35f);
-		R.Z = Height;
-		CentreZ = FMath::Min(Base + Height * (1.f - 2.f * Sink) + Lift, RockTop - Height * Bulge);
-		if (CentreZ + Height * Bulge < Base + 20.f)
+		S = FMath::Max(S, 0.42f);
+		const float Fit = Room / FMath::Max(Reach(static_cast<float>(R.Z), S), 1.f);
+		if (Fit >= 0.6f)
 		{
-			return; // it would be buried whole (on the beach): leave it out
+			R *= Fit;
 		}
+		else
+		{
+			R.X *= 0.75f;
+			R.Y *= 0.75f;
+			R.Z = FMath::Max(Room / FMath::Max(1.f - 2.f * S + Bulge, 0.1f), static_cast<float>(R.Z) * 0.3f);
+		}
+	}
+	const float CentreZ = FMath::Min(Base + static_cast<float>(R.Z) * (1.f - 2.f * S) + Lift, RockTop - static_cast<float>(R.Z) * Bulge);
+	if (CentreZ + static_cast<float>(R.Z) * Bulge < Base + 20.f || R.Z < 15.f)
+	{
+		return; // it would be buried whole (on the beach): leave it out
 	}
 	FSeaObstacle& O = Obstacles.AddDefaulted_GetRef();
 	O.Centre = FVector(At.X, At.Y, CentreZ);
@@ -628,6 +656,7 @@ void FSeaLayout::AddRock(int32 Feature, const FVector2D& At, const FVector& Radi
 	O.Feature = Feature;
 	O.Seed = Seed;
 	O.Roughness = Roughness;
+	O.Undercut = Undercut;
 }
 
 void FSeaLayout::PlaceRocks()
@@ -651,12 +680,25 @@ void FSeaLayout::PlaceRocks()
 			const float Lift = Num(O, TEXT("lift"), 0.0) * M;
 			const bool bPile = Bool(O, TEXT("pile"), true);
 			const float Rough = Num(O, TEXT("roughness"), 0.35);
+			// 0.3.3, for a skyline: "outcrops" is the share of rocks made tall and narrow (spires and knobs standing up
+			// from the reef), "overhang" the share undercut into ledges, and "capVary" (m) how far below the highest
+			// allowed level a rock's top may be held, varying along the line (see AddRock).
+			const float Outcrops = Num(O, TEXT("outcrops"), 0.0);
+			const float Overhang = Num(O, TEXT("overhang"), 0.0);
+			const float CapVary = Num(O, TEXT("capVary"), 0.0) * M;
 			const TArray<FVector2D> Pts = Avoiding(Rows(O, TEXT("line")).Num() ? AlongLine(Rows(O, TEXT("line")), Count, Num(O, TEXT("jitter"), 2.0) * M, Seed) : InDisc(Nums(O, TEXT("around")), Count, Seed), O);
 			for (int32 i = 0; i < Pts.Num(); ++i)
 			{
 				const float R = FMath::Lerp(Size.X, Size.Y, FMath::Pow(SeaNoise::Rand(i + 200, Seed), 1.6f));
-				const FVector Radii(R * (0.8f + 0.5f * SeaNoise::Rand(i + 300, Seed)), R * (0.7f + 0.4f * SeaNoise::Rand(i + 400, Seed)), R * Squash * (0.75f + 0.5f * SeaNoise::Rand(i + 500, Seed)));
-				AddRock(F, Pts[i], Radii, 360.f * SeaNoise::Rand(i + 600, Seed), Sink, bPile, Lift, Seed * 1000 + i, Rough);
+				FVector Radii(R * (0.8f + 0.5f * SeaNoise::Rand(i + 300, Seed)), R * (0.7f + 0.4f * SeaNoise::Rand(i + 400, Seed)), R * Squash * (0.75f + 0.5f * SeaNoise::Rand(i + 500, Seed)));
+				if (SeaNoise::Rand(i + 700, Seed) < Outcrops)
+				{
+					Radii.X *= 0.55f;
+					Radii.Y *= 0.6f;
+					Radii.Z *= 1.9f;
+				}
+				const float Undercut = SeaNoise::Rand(i + 800, Seed) < Overhang ? 0.25f + 0.2f * SeaNoise::Rand(i + 801, Seed) : 0.f;
+				AddRock(F, Pts[i], Radii, 360.f * SeaNoise::Rand(i + 600, Seed), Sink, bPile, Lift, Seed * 1000 + i, Rough, Undercut, CapVary);
 			}
 		}
 		else if (Type == TEXT("pinnacle"))
@@ -750,6 +792,11 @@ TArray<FSeaLayout::FCoralSpot> FSeaLayout::CoralPlan(const TSharedPtr<FJsonObjec
 	const int32 Clusters = FMath::Clamp(static_cast<int32>(Num(O, TEXT("clusters"), FMath::Max(1, Count / 7))), 1, Count);
 	const float Spread = FMath::Max(Num(O, TEXT("spread"), 1.8), 0.3) * M;
 	const float OnRock = Num(O, TEXT("onRock"), 0.75);
+	// 0.3.3: coral grew only on rock tops (set down from above), so a reef wall seen from the side was bare under a
+	// fringe of coral. "onSide" is the share of clumps growing on the sides of the rocks in or beside the area, and
+	// "onBase" the share round their feet on the sand; the rest are placed as before ("onRock" of them on rock tops).
+	const float OnSide = FMath::Clamp(static_cast<float>(Num(O, TEXT("onSide"), 0.0)), 0.f, 1.f);
+	const float OnBase = FMath::Clamp(static_cast<float>(Num(O, TEXT("onBase"), 0.0)), 0.f, 1.f - OnSide);
 
 	// The rocks in or beside the area, each as likely to be picked as its footprint is big.
 	const TArray<TArray<double>> Line = Rows(O, TEXT("line"));
@@ -763,11 +810,12 @@ TArray<FSeaLayout::FCoralSpot> FSeaLayout::CoralPlan(const TSharedPtr<FJsonObjec
 			L.Add(FVector2D(P[0] * M, P[1] * M));
 		}
 	}
-	TArray<const FSeaObstacle*> Rocks;
+	TArray<int32> Rocks;
 	TArray<float> Weights;
 	float TotalWeight = 0.f;
-	for (const FSeaObstacle& R : Obstacles)
+	for (int32 r = 0; r < Obstacles.Num(); ++r)
 	{
+		const FSeaObstacle& R = Obstacles[r];
 		if (R.Feature < 0 || R.Radii.Z < 40.f)
 		{
 			continue;
@@ -789,7 +837,7 @@ TArray<FSeaLayout::FCoralSpot> FSeaLayout::CoralPlan(const TSharedPtr<FJsonObjec
 		if (bNear)
 		{
 			const float Footprint = static_cast<float>(R.Radii.X * R.Radii.Y);
-			Rocks.Add(&R);
+			Rocks.Add(r);
 			Weights.Add(Footprint);
 			TotalWeight += Footprint;
 		}
@@ -801,24 +849,81 @@ TArray<FSeaLayout::FCoralSpot> FSeaLayout::CoralPlan(const TSharedPtr<FJsonObjec
 	{
 		return Plan;
 	}
+	auto PickRock = [&Rocks, &Weights, TotalWeight](float U) -> int32
+	{
+		float Pick = U * TotalWeight;
+		int32 k = 0;
+		while (k + 1 < Rocks.Num() && Pick > Weights[k])
+		{
+			Pick -= Weights[k];
+			++k;
+		}
+		return Rocks[k];
+	};
+	// A point at Local (cm, the rock's own frame) on rock R, turned into the world.
+	auto ToWorld = [](const FSeaObstacle& R, const FVector& Local) -> FVector
+	{
+		const double Yaw = FMath::DegreesToRadians(static_cast<double>(R.Yaw));
+		return FVector(R.Centre.X + Local.X * FMath::Cos(Yaw) - Local.Y * FMath::Sin(Yaw), R.Centre.Y + Local.X * FMath::Sin(Yaw) + Local.Y * FMath::Cos(Yaw), R.Centre.Z + Local.Z);
+	};
+	// A unit direction from azimuth A (radians) and height H (-1 to 1).
+	auto Direction = [](float A, float H) -> FVector3f
+	{
+		const float Across = FMath::Sqrt(FMath::Max(1.f - H * H, 0.f));
+		return FVector3f(FMath::Cos(A) * Across, FMath::Sin(A) * Across, H);
+	};
 	TArray<FVector2D> Centres;
+	// 0.3.3: for a clump on a rock's side, the rock and where on it (azimuth, height); -1 for the other clumps.
+	TArray<int32> SideRock;
+	TArray<FVector2f> SideAt;
+	// 0.3.3: for a clump round a rock's foot, the rock; -1 for the others.
+	TArray<int32> BaseRock;
 	for (int32 c = 0; c < Clusters; ++c)
 	{
-		if (Rocks.Num() > 0 && (Open.Num() == 0 || SeaNoise::Rand(c, Seed + 501) < OnRock))
+		SideRock.Add(-1);
+		SideAt.Add(FVector2f::ZeroVector);
+		BaseRock.Add(-1);
+		const float Where = SeaNoise::Rand(c, Seed + 505);
+		if (Rocks.Num() > 0 && Where < OnSide + OnBase)
 		{
-			float Pick = SeaNoise::Rand(c, Seed + 502) * TotalWeight;
-			int32 k = 0;
-			while (k + 1 < Rocks.Num() && Pick > Weights[k])
+			const int32 k = PickRock(SeaNoise::Rand(c, Seed + 506));
+			const FSeaObstacle& R = Obstacles[k];
+			const float A = 2.f * PI * SeaNoise::Rand(c, Seed + 507);
+			if (Where < OnSide)
 			{
-				Pick -= Weights[k];
-				++k;
+				// Somewhere from a little below its middle to well up its side, but above the sand.
+				float H = FMath::Lerp(-0.25f, 0.6f, SeaNoise::Rand(c, Seed + 508));
+				for (int32 Try = 0; Try < 4; ++Try)
+				{
+					const FVector3f D = Direction(A, H);
+					const FVector P = ToWorld(R, FVector(D) * R.Radii);
+					if (P.Z > SeabedZ(P.X, P.Y) + 40.f)
+					{
+						break;
+					}
+					H = FMath::Min(H + 0.2f, 0.8f);
+				}
+				SideRock[c] = k;
+				SideAt[c] = FVector2f(A, H);
+				const FVector P = ToWorld(R, FVector(Direction(A, H)) * R.Radii);
+				Centres.Add(FVector2D(P.X, P.Y));
 			}
-			const FSeaObstacle& R = *Rocks[k];
+			else
+			{
+				// Round its foot, just out from where it meets the sand.
+				const float Out = 1.f + 0.2f * SeaNoise::Rand(c, Seed + 509);
+				const FVector P = ToWorld(R, FVector(FMath::Cos(A) * R.Radii.X * Out, FMath::Sin(A) * R.Radii.Y * Out, 0.0));
+				BaseRock[c] = k;
+				Centres.Add(FVector2D(P.X, P.Y));
+			}
+		}
+		else if (Rocks.Num() > 0 && (Open.Num() == 0 || SeaNoise::Rand(c, Seed + 501) < OnRock))
+		{
+			const FSeaObstacle& R = Obstacles[PickRock(SeaNoise::Rand(c, Seed + 502))];
 			const float A = 2.f * PI * SeaNoise::Rand(c, Seed + 503);
 			const float D = 0.7f * FMath::Sqrt(SeaNoise::Rand(c, Seed + 504));
-			const FVector2D Local(FMath::Cos(A) * D * R.Radii.X, FMath::Sin(A) * D * R.Radii.Y);
-			const double Yaw = FMath::DegreesToRadians(static_cast<double>(R.Yaw));
-			Centres.Add(FVector2D(R.Centre.X + Local.X * FMath::Cos(Yaw) - Local.Y * FMath::Sin(Yaw), R.Centre.Y + Local.X * FMath::Sin(Yaw) + Local.Y * FMath::Cos(Yaw)));
+			const FVector P = ToWorld(R, FVector(FMath::Cos(A) * D * R.Radii.X, FMath::Sin(A) * D * R.Radii.Y, 0.0));
+			Centres.Add(FVector2D(P.X, P.Y));
 		}
 		else
 		{
@@ -836,6 +941,31 @@ TArray<FSeaLayout::FCoralSpot> FSeaLayout::CoralPlan(const TSharedPtr<FJsonObjec
 		Spot.Index = i;
 		Spot.At = Centres[c] + FVector2D(FMath::Cos(A), FMath::Sin(A)) * D * Spread;
 		Spot.Size = FMath::Lerp(Size.X, Size.Y, SeaNoise::Rand(i + 70, Seed)) * (1.25f - 0.4f * D);
+		if (SideRock[c] >= 0)
+		{
+			// 0.3.3: a clump on a rock's side spreads round and up the rock by about Spread.
+			const FSeaObstacle& R = Obstacles[SideRock[c]];
+			const float Round = static_cast<float>(FMath::Max(R.Radii.X, R.Radii.Y));
+			const float Az = SideAt[c].X + FMath::Cos(A) * D * Spread / FMath::Max(Round, 100.f);
+			const float H = FMath::Clamp(SideAt[c].Y + FMath::Sin(A) * D * Spread / FMath::Max(static_cast<float>(R.Radii.Z), 100.f), -0.45f, 0.85f);
+			Spot.Rock = SideRock[c];
+			Spot.Dir = Direction(Az, H);
+			const FVector P = ToWorld(R, FVector(Spot.Dir) * R.Radii);
+			Spot.At = FVector2D(P.X, P.Y);
+			// Smaller on a wall than on top, so a clump hugs the rock.
+			Spot.Size *= 0.8f;
+		}
+		else if (BaseRock[c] >= 0)
+		{
+			// 0.3.3: a clump round a rock's foot is pushed out of the rock, so it stands on the sand beside it.
+			const FSeaObstacle& R = Obstacles[BaseRock[c]];
+			const FVector2D Off = Spot.At - FVector2D(R.Centre.X, R.Centre.Y);
+			const double Reach = FMath::Max(R.Radii.X, R.Radii.Y);
+			if (Off.Size() < Reach)
+			{
+				Spot.At = FVector2D(R.Centre.X, R.Centre.Y) + Off.GetSafeNormal() * Reach;
+			}
+		}
 		const bool bOwnKind = SeaNoise::Rand(i, Seed + 513) < 0.6f;
 		const bool bOwnColour = SeaNoise::Rand(i, Seed + 514) < 0.5f;
 		Spot.Kind = FMath::Min(static_cast<int32>(SeaNoise::Rand(bOwnKind ? c : i + 72, bOwnKind ? Seed + 515 : Seed) * NumKinds), NumKinds - 1);
@@ -856,6 +986,61 @@ TArray<FSeaLayout::FCoralSpot> FSeaLayout::CoralPlan(const TSharedPtr<FJsonObjec
 		return false;
 	});
 	return Plan;
+}
+
+bool FSeaLayout::SideSpot(const FCoralSpot& Spot, FVector3f& OutAt, FVector3f& OutOut) const
+{
+	if (!Obstacles.IsValidIndex(Spot.Rock))
+	{
+		return false;
+	}
+	const FSeaObstacle& R = Obstacles[Spot.Rock];
+	const FVector3f Radii(R.Radii);
+	const int32 Detail = RockDetail(R);
+	auto Surface = [&](const FVector3f& Toward) { return SeaShapes::RockPoint(Radii, R.Seed, R.Roughness, Detail, Toward, R.Undercut); };
+	const FVector3f D = Spot.Dir.GetSafeNormal(UE_SMALL_NUMBER, FVector3f::UpVector);
+	const FVector3f Here = Surface(D);
+	// Which way is out: across two nearby points of the surface.
+	const FVector3f T1 = FVector3f::CrossProduct(D, FMath::Abs(D.Z) < 0.9f ? FVector3f::UpVector : FVector3f::ForwardVector).GetSafeNormal();
+	const FVector3f T2 = FVector3f::CrossProduct(D, T1);
+	const FVector3f A = Surface((D + T1 * 0.04f).GetSafeNormal()) - Here;
+	const FVector3f B = Surface((D + T2 * 0.04f).GetSafeNormal()) - Here;
+	FVector3f Out = FVector3f::CrossProduct(A, B).GetSafeNormal(UE_SMALL_NUMBER, D);
+	if (FVector3f::DotProduct(Out, D) < 0.f)
+	{
+		Out = -Out;
+	}
+	// Into the world, as the rock's mesh is (BuildPieces).
+	const FRotator3f Turn(0.f, R.Yaw, 0.f);
+	OutAt = Turn.RotateVector(Here) + FVector3f(R.Centre);
+	OutOut = Turn.RotateVector(Out);
+	// Not where it would hang upside down, nor buried in the sand.
+	if (OutOut.Z < -0.3f || OutAt.Z < SeabedZ(OutAt.X, OutAt.Y) + 15.f)
+	{
+		return false;
+	}
+	// Not inside another rock (where two rocks of a pile meet).
+	for (int32 k = 0; k < Obstacles.Num(); ++k)
+	{
+		const FSeaObstacle& O = Obstacles[k];
+		if (k == Spot.Rock || O.Feature < 0)
+		{
+			continue;
+		}
+		const FVector Rel = FVector(OutAt) - O.Centre;
+		if (FMath::Abs(Rel.X) > O.Radii.X + O.Radii.Y || FMath::Abs(Rel.Y) > O.Radii.X + O.Radii.Y || FMath::Abs(Rel.Z) > O.Radii.Z * 1.6)
+		{
+			continue;
+		}
+		const double Yaw = FMath::DegreesToRadians(static_cast<double>(O.Yaw));
+		const double Lx = Rel.X * FMath::Cos(Yaw) + Rel.Y * FMath::Sin(Yaw);
+		const double Ly = -Rel.X * FMath::Sin(Yaw) + Rel.Y * FMath::Cos(Yaw);
+		if (FMath::Square(Lx / O.Radii.X) + FMath::Square(Ly / O.Radii.Y) + FMath::Square(Rel.Z / O.Radii.Z) < 0.85)
+		{
+			return false;
+		}
+	}
+	return true;
 }
 
 FSeaMesh FSeaLayout::BuildSpecies(const FSeaSpecies& Sp) const
@@ -1011,9 +1196,7 @@ TArray<FSeaPiece> FSeaLayout::BuildPieces(bool bWithGeometry) const
 		{
 			continue;
 		}
-		const float Largest = O.Radii.GetMax();
-		const int32 Detail = Largest > 500.f ? 5 : (Largest > 150.f ? 4 : 3);
-		FSeaMesh Rock = SeaShapes::Rock(FVector3f(O.Radii), O.Seed, O.Roughness, Detail);
+		FSeaMesh Rock = SeaShapes::Rock(FVector3f(O.Radii), O.Seed, O.Roughness, RockDetail(O), O.Undercut);
 		Rock.Transform(FTransform3f(FRotator3f(0.f, O.Yaw, 0.f), FVector3f(O.Centre)));
 		Ground.Add(Rock);
 		Pieces[*Index].Mesh.Append(Rock);
@@ -1218,6 +1401,28 @@ TArray<FSeaPiece> FSeaLayout::BuildPieces(bool bWithGeometry) const
 			for (const FCoralSpot& Spot : CoralPlan(O, Seed))
 			{
 				const SeaShapes::ECoral Kind = CoralKind(Kinds.IsValidIndex(Spot.Kind) ? Kinds[Spot.Kind] : FString());
+				if (Spot.Rock >= 0)
+				{
+					// 0.3.3: on a rock's side, growing out from it and a little upward, sunk a little into it.
+					FVector3f On, Out;
+					if (!SideSpot(Spot, On, Out))
+					{
+						continue;
+					}
+					const FVector3f Grow = (Out * 0.7f + FVector3f::UpVector * 0.3f).GetSafeNormal();
+					const float Room = -60.f - On.Z;
+					if (Room < 0.4f * Spot.Size)
+					{
+						continue;
+					}
+					const float S = FMath::Min(Spot.Size, Room / 1.2f);
+					FSeaMesh Thing = SeaShapes::Coral(Kind, S, Colours[FMath::Clamp(Spot.Colour, 0, Colours.Num() - 1)], Seed * 1000 + Spot.Index);
+					const FQuat4f Spin(FVector3f::UpVector, 2.f * PI * SeaNoise::Rand(Spot.Index + 90, Seed));
+					const FQuat4f Tilt = FQuat4f::FindBetweenNormals(FVector3f::UpVector, Grow);
+					Thing.Transform(FTransform3f(Tilt * Spin, On - Grow * (S * 0.14f)));
+					Pieces[CoralPieceFor(F, Spot, Kind)].Mesh.Append(Thing);
+					continue;
+				}
 				const float X = Spot.At.X, Y = Spot.At.Y;
 				float Up = 1.f;
 				const float Here = Stand(X, Y, Up);
@@ -1349,6 +1554,11 @@ TArray<FVector> FSeaLayout::CoralSpots(int32 Count, int32 Seed) const
 		const int32 S = Seed + static_cast<int32>(Num(O, TEXT("seed"), a)) * 7919;
 		for (const FCoralSpot& Spot : CoralPlan(O, S, N))
 		{
+			// 0.3.3: scanned pieces stand upright on top of things, so the spots on rock sides are left to the reef's own coral.
+			if (Spot.Rock >= 0)
+			{
+				continue;
+			}
 			Out.Add(FVector(Spot.At.X, Spot.At.Y, GroundZ(Spot.At.X, Spot.At.Y)));
 		}
 	}
