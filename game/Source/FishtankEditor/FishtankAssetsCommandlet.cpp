@@ -448,6 +448,10 @@ float edgeAt = (up - 0.62) / 0.08;
 float edge = exp(-edgeAt * edgeAt);
 float3 mirror = water * (1.15 + 0.45 * lerp(0.5, swell, detail)) * lerp(1.0, 1.6, smoothstep(0.1, 0.42, up));
 mirror += float3(0.55, 0.78, 0.95) * (edge * 0.6 + threads * 0.6 * detail * (1.0 - window));
+// 0.3.4: the last few degrees above the horizon showed as a hard dark band: there the surface is far
+// enough off to be all water colour, and just above it the bright mirror came through. The mirror now eases down
+// towards the water's own colour over the lowest dozen degrees, so the two meet in a gradient.
+mirror = lerp(float3(0.08, 0.34, 0.64), mirror, smoothstep(0.0, 0.22, up));
 Opac = lerp(1.0, 0.9, window);
 return lerp(mirror, sky, window);
 )");
