@@ -113,4 +113,7 @@ private:
 	FBox2D BoardBox = FBox2D(ForceInit);
 	FBox2D LeaveBox = FBox2D(ForceInit);
 	float SmoothDt = 1.f / 60.f;
+	/** 0.3.4: this frame's text and layout scale (DrawHUD), and the small map's size, for the small map's text. */
+	float HudScale = 1.f;
+	float MiniMapSize = 230.f;
 };

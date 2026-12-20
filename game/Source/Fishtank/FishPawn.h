@@ -44,6 +44,8 @@ public:
 	 * The swim wave is the hero materials' own. Call after SetBody.
 	 */
 	void SetHeroBody(UStaticMesh* BodyMesh, UMaterialInterface* BodyMaterial, UStaticMesh* FinMesh, UMaterialInterface* FinMaterial, float MeshLength);
+	/** 0.3.4: the fish's length (cm), for the HUD to keep its drag drawing off the fish. */
+	float GetLength() const { return Length; }
 	/** Where the player may swim (cm). */
 	void SetBounds(const FBox& InBounds) { Bounds = InBounds; }
 	/** For screenshots: put the camera here and hold it. */
