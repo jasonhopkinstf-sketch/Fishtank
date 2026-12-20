@@ -275,6 +275,62 @@ namespace
 		return M;
 	}
 
+	/**
+	 * 0.3.4: foam at the waterline and the boat's wake, just under the surface (Z = 0): a band round the hull, and
+	 * behind the stern two arms spreading back and a churned strip down the middle. The colour's red is how solid the
+	 * foam is (M_SeaFoam): most at the hull, fading out to nothing at the far edges and the wake's end.
+	 */
+	FSeaMesh FoamMesh()
+	{
+		FSeaMesh M;
+		const float Z = -2.f;
+		const FLinearColor Solid(0.85f, 0.85f, 0.85f), Thin(0.45f, 0.45f, 0.45f), Clear(0.f, 0.f, 0.f);
+		// The band: the hull's outline at the waterline, and the same pushed out about 35 cm.
+		const TArray<FVector3f> Ring = Outline(0.f, 1.f);
+		const int32 Base = M.Num();
+		for (const FVector3f& P : Ring)
+		{
+			const FVector3f Out = FVector3f(P.X - Middle.X, P.Y - Middle.Y, 0.f).GetSafeNormal(UE_SMALL_NUMBER, FVector3f::ForwardVector);
+			M.Add(FVector3f(P.X, P.Y, Z), FVector2f::ZeroVector, Solid);
+			M.Add(FVector3f(P.X, P.Y, Z) + Out * 35.f, FVector2f::ZeroVector, Clear);
+		}
+		for (int32 i = 0; i < Ring.Num(); ++i)
+		{
+			const int32 j = (i + 1) % Ring.Num();
+			M.Quad(Base + i * 2, Base + j * 2, Base + j * 2 + 1, Base + i * 2 + 1);
+		}
+		// A strip from From going back along Dir, Len long, Width0 to Width1 wide, Steps long, fading out along it.
+		auto Strip = [&M, Z](const FVector2f& From, const FVector2f& Dir, float Len, float Width0, float Width1, const FLinearColor& Start)
+		{
+			const int32 Steps = 6;
+			const FVector2f D = Dir.GetSafeNormal();
+			const FVector2f Side(-D.Y, D.X);
+			const int32 First = M.Num();
+			for (int32 k = 0; k <= Steps; ++k)
+			{
+				const float t = static_cast<float>(k) / Steps;
+				const FVector2f C = From + D * (Len * t);
+				const float W = FMath::Lerp(Width0, Width1, t) * 0.5f;
+				const FLinearColor Col = FMath::Lerp(Start, FLinearColor(0.f, 0.f, 0.f), t * t);
+				M.Add(FVector3f(C.X - Side.X * W, C.Y - Side.Y * W, Z), FVector2f::ZeroVector, Col);
+				M.Add(FVector3f(C.X + Side.X * W, C.Y + Side.Y * W, Z), FVector2f::ZeroVector, Col);
+			}
+			for (int32 k = 0; k < Steps; ++k)
+			{
+				M.Quad(First + k * 2, First + k * 2 + 1, First + k * 2 + 3, First + k * 2 + 2);
+			}
+		};
+		// The wake: from each stern quarter, spreading back about 15 degrees out, and the churn down the middle.
+		const float Stern = DeckX[0];
+		for (const float S : { 1.f, -1.f })
+		{
+			Strip(FVector2f(Stern + 20.f, S * DeckW[0] * 0.85f), FVector2f(-1.f, S * 0.27f), 900.f, 30.f, 140.f, Thin);
+		}
+		Strip(FVector2f(Stern + 10.f, 0.f), FVector2f(-1.f, 0.f), 450.f, 150.f, 260.f, Thin);
+		M.ComputeNormals();
+		return M;
+	}
+
 	/** The glass in the window: a clear sheet, faced both ways. */
 	FSeaMesh GlassMesh()
 	{
@@ -304,6 +360,14 @@ AGlassBoat::AGlassBoat()
 	Glass->SetupAttachment(Base);
 	Glass->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	Glass->SetCastShadow(false);
+
+	// 0.3.4: foam at the waterline and the wake. It is see-through, as the sea's surface is; drawn after the surface
+	// (a higher sort priority), since from below it lies just in front of it.
+	Foam = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Foam"));
+	Foam->SetupAttachment(Base);
+	Foam->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Foam->SetCastShadow(false);
+	Foam->SetTranslucentSortPriority(1);
 
 	Eye = CreateDefaultSubobject<UCameraComponent>(TEXT("Eye"));
 	Eye->SetupAttachment(Base);
@@ -339,6 +403,11 @@ void AGlassBoat::Build(const FSeaLayout& Layout)
 	// Before the editor has built M_SeaGlass, LoadMaterial hands back the engine's plain grey, which is solid and
 	// would hide the sea. Then the window is left open instead.
 	Glass->SetVisibility(GlassMaterial != UMaterial::GetDefaultMaterial(MD_Surface));
+	// 0.3.4: the foam, likewise left out until M_SeaFoam is built.
+	UMaterialInterface* FoamMaterial = SeaMeshAsset::LoadMaterial(TEXT("M_SeaFoam"));
+	Foam->SetStaticMesh(SeaMeshAsset::MakeTransient(FoamMesh(), FoamMaterial, this, false));
+	Foam->SetMaterial(0, FoamMaterial);
+	Foam->SetVisibility(FoamMaterial != UMaterial::GetDefaultMaterial(MD_Surface));
 	Place();
 }
 

@@ -1044,9 +1044,29 @@ return float3(0.0, wave + flutter, 0.0);
 			// (a painted hull, not a silhouette).
 			// 0.3.4: less (was 1.2): at 1.2 the painted bottom glowed, and through the water at a distance it read as a
 			// pale slab floating mid-water rather than a red-bottomed hull.
-			UMaterialExpressionCustom* Lift = Custom(M, TEXT("return Col.rgb * saturate(-Nrm.z) * 0.45;"), CMOT_Float3,
-				{ FPin(TEXT("Col"), Node<UMaterialExpressionVertexColor>(M, -900, 600)), FPin(TEXT("Nrm"), Node<UMaterialExpressionVertexNormalWS>(M, -900, 700)) }, {}, 600);
+			// 0.3.4: from the start, about 45 m off, the hull was a plain grey slab: the water hid its paint. Past 15 m
+			// every face gives back more of its own paint, most at 50 m and beyond (downward faces most), so through
+			// the water the red bottom, the navy stripe and the hull's line still read. Close by nothing changes.
+			UMaterialExpressionWorldPosition* Rel = Node<UMaterialExpressionWorldPosition>(M, -900, 800);
+			Rel->WorldPositionShaderOffset = WPT_CameraRelative;
+			UMaterialExpressionCustom* Lift = Custom(M, TEXT("float down = saturate(-Nrm.z);\nfloat away = smoothstep(1500.0, 5000.0, length(Rel));\nreturn Col.rgb * (down * 0.45 + away * (1.2 + 1.4 * down));"), CMOT_Float3,
+				{ FPin(TEXT("Col"), Node<UMaterialExpressionVertexColor>(M, -900, 600)), FPin(TEXT("Nrm"), Node<UMaterialExpressionVertexNormalWS>(M, -900, 700)), FPin(TEXT("Rel"), Rel) }, {}, 600);
 			UMaterialEditingLibrary::ConnectMaterialProperty(Lift, TEXT(""), MP_EmissiveColor);
+			Finish(M);
+		}
+		{
+			// 0.3.4: foam round the glass-bottom boat at the waterline and its wake: unlit white, as see-through as its
+			// vertex colour's red says (solid at the hull, clear at the wake's end). From below it is the bright line of
+			// the surface round the hull, so at a distance the boat sits on the surface rather than floating mid-water.
+			UMaterial* M = FreshMaterial(TEXT("M_SeaFoam"));
+			M->bUsedWithNanite = false;
+			M->TwoSided = true;
+			M->BlendMode = BLEND_Translucent;
+			M->SetShadingModel(MSM_Unlit);
+			UMaterialExpressionCustom* C = Custom(M, TEXT("return float3(0.85, 0.95, 1.0) * 1.6;"), CMOT_Float3, {});
+			UMaterialEditingLibrary::ConnectMaterialProperty(C, TEXT(""), MP_EmissiveColor);
+			UMaterialExpressionCustom* A = Custom(M, TEXT("return saturate(Col.r) * 0.9;"), CMOT_Float1, { FPin(TEXT("Col"), Node<UMaterialExpressionVertexColor>(M, -900, 200)) }, {}, 200);
+			UMaterialEditingLibrary::ConnectMaterialProperty(A, TEXT(""), MP_Opacity);
 			Finish(M);
 		}
 		{
