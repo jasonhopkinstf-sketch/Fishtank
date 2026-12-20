@@ -238,14 +238,15 @@ void AFishtankHUD::DrawHUD()
 	{
 		BoardBox = DrawBoatPrompt(TEXT("Tap / press E to board"), Scale);
 	}
-	// 0.3.0: on a phone, a small View tap box at the top, under the frame rate, changes the camera view (not
-	// aboard the boat, which has its own).
+	// 0.3.0: on a phone, a small View tap box at the top, just left of the small map, changes the camera view (not
+	// aboard the boat, which has its own). Clear of the help box on the left and the frame rate in the middle.
 	if (bPhone && !(Fish && Fish->IsAboard()))
 	{
 		const TCHAR* ViewLabel = TEXT("View");
 		float Vw = 0.f, Vh = 0.f;
 		GetTextSize(ViewLabel, Vw, Vh, GEngine->GetMediumFont(), Scale * 1.2f);
-		const float Vx = (Canvas->ClipX - Vw) * 0.5f, Vy = 20.f * Scale + 45.f * Scale;
+		const float MapLeft = Canvas->ClipX - 230.f * Scale - 20.f * Scale; // as the small map is placed above
+		const float Vx = MapLeft - 40.f * Scale - Vw, Vy = 20.f * Scale + 14.f * Scale;
 		const float Margin = 14.f * Scale;
 		DrawRect(Panel, Vx - Margin, Vy - Margin * 0.6f, Vw + 2.f * Margin, Vh + 1.2f * Margin);
 		DrawText(ViewLabel, Ink, Vx, Vy, GEngine->GetMediumFont(), Scale * 1.2f);
@@ -444,9 +445,9 @@ void AFishtankHUD::DrawControls(float Scale)
 		TEXT("Left stick:  swim forward, back and sideways"),
 		TEXT("Right stick:  turn, and look up or down"),
 		TEXT("Up and down:  look that way and swim"),
-		TEXT("Map:  tap it,  then tap a spot to swim there"),
-		TEXT("Camera view:  tap View at the top"),
-		TEXT("Glass-bottom boat:  swim up under it and tap to board"),
+		TEXT("Map:  tap it,  then tap a spot to go there"),
+		TEXT("Camera:  tap View"),
+		TEXT("Boat:  swim up under it,  tap to board"),
 		TEXT("Hide this:  tap it"),
 	};
 	const bool bPhone = FishtankPhone::IsPhone();

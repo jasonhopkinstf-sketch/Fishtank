@@ -64,7 +64,7 @@ public:
 	 * and E (or the Leave boat tap) drops you back into the water under it.
 	 */
 	bool CanBoard() const { return bNearBoat; }
-	bool IsAboard() const { return Aboard.IsValid(); }
+	bool IsAboard() const;
 	void BoardBoat();
 	void LeaveBoat();
 

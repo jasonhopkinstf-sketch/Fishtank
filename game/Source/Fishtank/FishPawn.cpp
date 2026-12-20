@@ -221,6 +221,11 @@ FVector AFishPawn::SpotUnderBoat() const
 	return FVector(FMath::Clamp(B.X, Bounds.Min.X, Bounds.Max.X), FMath::Clamp(B.Y, Bounds.Min.Y, Bounds.Max.Y), Z);
 }
 
+bool AFishPawn::IsAboard() const
+{
+	return Aboard.IsValid();
+}
+
 void AFishPawn::BoardBoat()
 {
 	AGlassBoat* Boat = BoatNow();
