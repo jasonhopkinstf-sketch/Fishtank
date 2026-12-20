@@ -98,6 +98,11 @@ public:
 	 * pieces (to find meshes that the editor already built).
 	 */
 	TArray<FSeaPiece> BuildPieces(bool bWithGeometry = true) const;
+	/**
+	 * 0.3.0: Count spots on the reef for extra coral (ASeaWorld::AddScannedCoral), shared out among the layout's coral
+	 * features (weed left out) by each one's count, keeping clear of what each avoids. X, Y and the ground's Z, in cm.
+	 */
+	TArray<FVector> CoralSpots(int32 Count, int32 Seed) const;
 	/** Meshes for each species, nose along +X. */
 	FSeaMesh BuildSpecies(const FSeaSpecies& Species) const;
 

@@ -17,7 +17,7 @@ public class Fishtank : ModuleRules
 		});
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
-			"Json", "MeshDescription", "StaticMeshDescription", "Slate", "SlateCore"
+			"Json", "MeshDescription", "StaticMeshDescription", "Slate", "SlateCore", "AssetRegistry"
 		});
 	}
 }

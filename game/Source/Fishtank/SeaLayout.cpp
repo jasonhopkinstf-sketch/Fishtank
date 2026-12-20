@@ -1084,3 +1084,59 @@ TArray<FSeaPiece> FSeaLayout::BuildPieces(bool bWithGeometry) const
 	}
 	return Pieces;
 }
+
+TArray<FVector> FSeaLayout::CoralSpots(int32 Count, int32 Seed) const
+{
+	TArray<FVector> Out;
+	TArray<TSharedPtr<FJsonObject>> Areas;
+	TArray<int32> Weights;
+	int32 Total = 0;
+	for (const TSharedPtr<FJsonValue>& Value : Features)
+	{
+		if (!Value.IsValid())
+		{
+			continue;
+		}
+		const TSharedPtr<FJsonObject> O = Value->AsObject();
+		if (!O.IsValid() || Str(O, TEXT("type"), TEXT("")) != TEXT("coral"))
+		{
+			continue;
+		}
+		TArray<FString> Kinds;
+		O->TryGetStringArrayField(TEXT("kinds"), Kinds);
+		bool bReef = Kinds.Num() == 0;
+		for (const FString& Kind : Kinds)
+		{
+			bReef |= Kind != TEXT("weed");
+		}
+		if (!bReef)
+		{
+			continue;
+		}
+		const int32 W = FMath::Max(1, static_cast<int32>(Num(O, TEXT("count"), 20)));
+		Areas.Add(O);
+		Weights.Add(W);
+		Total += W;
+	}
+	if (Total == 0 || Count <= 0)
+	{
+		return Out;
+	}
+	for (int32 a = 0; a < Areas.Num(); ++a)
+	{
+		const TSharedPtr<FJsonObject>& O = Areas[a];
+		const int32 N = FMath::RoundToInt(static_cast<float>(Count) * Weights[a] / Total);
+		if (N <= 0)
+		{
+			continue;
+		}
+		const int32 S = Seed + static_cast<int32>(Num(O, TEXT("seed"), a)) * 7919;
+		const TArray<TArray<double>> Line = Rows(O, TEXT("line"));
+		const TArray<FVector2D> Pts = Avoiding(Line.Num() ? AlongLine(Line, N, Num(O, TEXT("jitter"), 3.0) * M, S) : InDisc(Nums(O, TEXT("around")), N, S), O);
+		for (const FVector2D& P : Pts)
+		{
+			Out.Add(FVector(P.X, P.Y, GroundZ(P.X, P.Y)));
+		}
+	}
+	return Out;
+}

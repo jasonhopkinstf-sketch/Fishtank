@@ -1,15 +1,100 @@
 #include "SeaWorld.h"
 
+#include "AssetRegistry/ARFilter.h"
+#include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/StaticMesh.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
+#include "Misc/Paths.h"
+#include "Modules/ModuleManager.h"
 #include "ProceduralMeshComponent.h"
 #include "FishtankSettings.h"
 #include "SeaLayout.h"
 #include "SeaMeshAsset.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogSeaWorld, Log, All);
+
+namespace
+{
+	/** Where Megascans and Fab put what they add to a project (both kept out of git, see .gitignore). */
+	const TCHAR* const ScanRoots[] = { TEXT("/Game/Megascans"), TEXT("/Game/Fab") };
+	/** Words in an asset's path that mark it as reef life the cove can use. */
+	const TCHAR* const ScanWords[] = { TEXT("coral"), TEXT("sponge"), TEXT("anemone"), TEXT("seafan"), TEXT("sea_fan") };
+	/** How many scanned pieces a PC places; a phone places a third (FishtankPhone::Thin). */
+	constexpr int32 ScanCount = 900;
+	/** At most this many different scanned meshes, so a big pack doesn't load everything it has. */
+	constexpr int32 MaxScanMeshes = 32;
+
+	/** A material setting's name without spaces or underscores, in lower case: "Albedo Tint" is "albedotint". */
+	FString Plain(const FName& Name)
+	{
+		return Name.ToString().Replace(TEXT(" "), TEXT("")).Replace(TEXT("_"), TEXT("")).ToLower();
+	}
+
+	/**
+	 * A brighter, richer copy of a scanned material, if it has a tint, brightness or saturation setting (Megascans
+	 * materials usually have an albedo tint); otherwise null, and the mesh keeps its own material.
+	 */
+	UMaterialInstanceDynamic* Brightened(UMaterialInterface* Base, UObject* Outer)
+	{
+		if (!Base)
+		{
+			return nullptr;
+		}
+		TArray<FMaterialParameterInfo> Vectors, Scalars;
+		TArray<FGuid> Ids;
+		Base->GetAllVectorParameterInfo(Vectors, Ids);
+		Ids.Reset();
+		Base->GetAllScalarParameterInfo(Scalars, Ids);
+		static const TCHAR* const Tints[] = { TEXT("albedotint"), TEXT("tint"), TEXT("basecolortint"), TEXT("colortint"), TEXT("diffusetint") };
+		static const TCHAR* const Boosts[] = { TEXT("albedobrightness"), TEXT("brightness"), TEXT("albedosaturation"), TEXT("saturation") };
+		TArray<FName> TintNames, BoostNames;
+		for (const FMaterialParameterInfo& P : Vectors)
+		{
+			for (const TCHAR* T : Tints)
+			{
+				if (Plain(P.Name) == T)
+				{
+					TintNames.Add(P.Name);
+				}
+			}
+		}
+		for (const FMaterialParameterInfo& P : Scalars)
+		{
+			for (const TCHAR* B : Boosts)
+			{
+				if (Plain(P.Name) == B)
+				{
+					BoostNames.Add(P.Name);
+				}
+			}
+		}
+		if (TintNames.Num() == 0 && BoostNames.Num() == 0)
+		{
+			return nullptr;
+		}
+		UMaterialInstanceDynamic* Mid = UMaterialInstanceDynamic::Create(Base, Outer);
+		if (!Mid)
+		{
+			return nullptr;
+		}
+		for (const FName& Name : TintNames)
+		{
+			const FLinearColor Was = Mid->K2_GetVectorParameterValue(Name);
+			Mid->SetVectorParameterValue(Name, FLinearColor(Was.R * 1.3f, Was.G * 1.3f, Was.B * 1.3f, Was.A));
+		}
+		for (const FName& Name : BoostNames)
+		{
+			Mid->SetScalarParameterValue(Name, Mid->K2_GetScalarParameterValue(Name) * 1.25f);
+		}
+		return Mid;
+	}
+}
 
 ASeaWorld::ASeaWorld()
 {
@@ -124,4 +209,117 @@ void ASeaWorld::Build(const FSeaLayout& Layout)
 		++Index;
 	}
 	UE_LOG(LogSeaWorld, Log, TEXT("Sea built in the game: %d pieces (%d without editor meshes) in %.2f s"), Pieces.Num(), Index, FPlatformTime::Seconds() - Start);
+}
+
+int32 ASeaWorld::AddScannedCoral(const FSeaLayout& Layout)
+{
+	IAssetRegistry& Registry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
+#if WITH_EDITOR
+	// In the editor the registry may still be finding assets as the game starts: look in these folders now, if they
+	// exist. (A packaged game's registry is complete from the start.)
+	if (GIsEditor)
+	{
+		TArray<FString> Scan;
+		for (const TCHAR* Root : ScanRoots)
+		{
+			if (FPaths::DirectoryExists(FPaths::Combine(FPaths::ProjectContentDir(), FString(Root).RightChop(6))))
+			{
+				Scan.Add(Root);
+			}
+		}
+		if (Scan.Num() > 0)
+		{
+			Registry.ScanPathsSynchronous(Scan);
+		}
+	}
+#endif
+	FARFilter Filter;
+	for (const TCHAR* Root : ScanRoots)
+	{
+		Filter.PackagePaths.Add(FName(Root));
+	}
+	Filter.bRecursivePaths = true;
+	Filter.ClassPaths.Add(UStaticMesh::StaticClass()->GetClassPathName());
+	TArray<FAssetData> Found;
+	Registry.GetAssets(Filter, Found);
+
+	struct FScan { UStaticMesh* Mesh; FBoxSphereBounds Bounds; };
+	TArray<FScan> Scans;
+	for (const FAssetData& Asset : Found)
+	{
+		const FString Path = Asset.PackageName.ToString();
+		bool bReef = false;
+		for (const TCHAR* Word : ScanWords)
+		{
+			bReef |= Path.Contains(Word);
+		}
+		if (!bReef)
+		{
+			continue;
+		}
+		UStaticMesh* Mesh = Cast<UStaticMesh>(Asset.GetAsset());
+		if (!Mesh)
+		{
+			continue;
+		}
+		// Leave out anything too small to see or too big for one piece of reef (a scanned slab of reef, say).
+		const FBoxSphereBounds Bounds = Mesh->GetBounds();
+		const float Half = Bounds.BoxExtent.GetMax();
+		if (Half < 3.f || Half > 400.f)
+		{
+			continue;
+		}
+		Scans.Add({ Mesh, Bounds });
+		if (Scans.Num() >= MaxScanMeshes)
+		{
+			break;
+		}
+	}
+	if (Scans.Num() == 0)
+	{
+		UE_LOG(LogSeaWorld, Log, TEXT("No Megascans or Fab coral in the project: the reef uses its own coral only"));
+		return 0;
+	}
+
+	const bool bPhone = FishtankPhone::IsPhone();
+	const TArray<FVector> Spots = Layout.CoralSpots(FishtankPhone::Thin(ScanCount, FSeaLayout::PhoneCoralKeep), 4241);
+	TArray<UInstancedStaticMeshComponent*> Parts;
+	for (int32 k = 0; k < Scans.Num(); ++k)
+	{
+		UInstancedStaticMeshComponent* C = NewObject<UInstancedStaticMeshComponent>(this, *FString::Printf(TEXT("SM_Scan_%02d"), k));
+		C->SetMobility(EComponentMobility::Static);
+		C->SetStaticMesh(Scans[k].Mesh);
+		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		C->SetCastShadow(!bPhone);
+		for (int32 m = 0; m < Scans[k].Mesh->GetStaticMaterials().Num(); ++m)
+		{
+			if (UMaterialInstanceDynamic* Mid = Brightened(Scans[k].Mesh->GetMaterial(m), this))
+			{
+				C->SetMaterial(m, Mid);
+			}
+		}
+		Parts.Add(C);
+	}
+	int32 Placed = 0;
+	for (int32 i = 0; i < Spots.Num(); ++i)
+	{
+		const int32 k = FMath::Min(static_cast<int32>(SeaNoise::Rand(i, 4242) * Scans.Num()), Scans.Num() - 1);
+		const FBoxSphereBounds& B = Scans[k].Bounds;
+		// About its own size, but never more than 2.5 m across.
+		const float Scale = FMath::Min(FMath::Lerp(0.8f, 1.3f, SeaNoise::Rand(i, 4243)), 125.f / FMath::Max(B.BoxExtent.GetMax(), 1.f));
+		const float Height = 2.f * B.BoxExtent.Z * Scale;
+		// Its lowest point a little into the ground, so no edge hangs in the water.
+		const float Z = Spots[i].Z - (B.Origin.Z - B.BoxExtent.Z) * Scale - 0.12f * Height;
+		const FRotator Turn(0.f, 360.f * SeaNoise::Rand(i, 4244), 0.f);
+		Parts[k]->AddInstance(FTransform(Turn, FVector(Spots[i].X, Spots[i].Y, Z), FVector(Scale)));
+		++Placed;
+	}
+	for (UInstancedStaticMeshComponent* C : Parts)
+	{
+		C->SetupAttachment(RootComponent);
+		C->RegisterComponent();
+		AddInstanceComponent(C);
+	}
+	UE_LOG(LogSeaWorld, Log, TEXT("Placed %d pieces of scanned coral from %d meshes"), Placed, Scans.Num());
+	return Placed;
 }

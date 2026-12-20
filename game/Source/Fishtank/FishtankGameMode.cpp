@@ -115,6 +115,11 @@ void AFishtankGameMode::StartPlay()
 	{
 		ASeaWorld* Sea = World->SpawnActor<ASeaWorld>();
 		Sea->Build(Layout);
+		// 0.3.0: Megascans or Fab coral, if the project has any (-FTOff=scans leaves them out).
+		if (!IsOff(TEXT("scans")))
+		{
+			Sea->AddScannedCoral(Layout);
+		}
 		HideSeaPartsForTest(Sea);
 		if (!IsOff(TEXT("fish")))
 		{
@@ -268,7 +273,7 @@ void AFishtankGameMode::HideSeaPartsForTest(AActor* Sea) const
 			C->SetCastShadow(false);
 		}
 		if ((IsOff(TEXT("kelp")) && Is(TEXT("Kelp_")))
-			|| (IsOff(TEXT("coral")) && (Is(TEXT("Coral_")) || Is(TEXT("CoralMore_")) || Is(TEXT("Kina_")) || Is(TEXT("Crawlers_"))))
+			|| (IsOff(TEXT("coral")) && (Is(TEXT("Coral_")) || Is(TEXT("CoralMore_")) || Is(TEXT("Scan_")) || Is(TEXT("Kina_")) || Is(TEXT("Crawlers_"))))
 			|| (IsOff(TEXT("wreck")) && Is(TEXT("Wreck_"))))
 		{
 			C->SetVisibility(false);
