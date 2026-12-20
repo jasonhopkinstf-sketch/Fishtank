@@ -89,9 +89,13 @@ public:
 	 * boxes is on the glass, Drag from where it went down to where it is now, in screen heights (x right, y down).
 	 */
 	void SetTouchDrag(bool bDown, const FVector2D& Drag);
-	/** -FTDrag=dx,dy (screen heights): a drag held all the time, for screenshots and tests on a PC. */
-	void SetFakeDrag(const FVector2D& Drag);
-	bool HasFakeDrag() const { return bFakeDrag; }
+	/**
+	 * -FTDrag=dx,dy (screen heights): a drag held all the time, for screenshots and tests on a PC. 0.3.3: Seconds above
+	 * 0 (-FTDragFor) lets go after that long, so the fish glides to a stop.
+	 */
+	void SetFakeDrag(const FVector2D& Drag, float Seconds = 0.f);
+	/** Whether -FTDrag is held now (false once -FTDragFor has run out). */
+	bool HasFakeDrag() const { return bFakeDrag && !bFakeDragLifted; }
 	FVector2D GetFakeDrag() const { return FVector2D(FakeDragX, FakeDragY); }
 	/** Whether drag steering is in use: a phone without the thumb sticks, or -FTDrag. */
 	bool UsesDragSteer() const;
@@ -187,6 +191,10 @@ private:
 	float TouchDragX = 0.f, TouchDragY = 0.f; // screen heights, from where the finger went down
 	bool bFakeDrag = false;                   // -FTDrag
 	float FakeDragX = 0.f, FakeDragY = 0.f;
+	float FakeDragLeft = 0.f;                 // 0.3.3 -FTDragFor: seconds left to hold it (0 or less: for ever)
+	bool bFakeDragLifted = false;             // 0.3.3: -FTDragFor has run out; the fish glides to a stop
+	float HoldZ = 0.f;                        // 0.3.3: the depth a level drag keeps (cm), set when a climb or dive ends
+	bool bHoldZSet = false;
 	bool bHasSteered = false;
 	bool bSteerReady = false;                 // SteerYaw has been taken from the view once
 	float SteerYaw = 0.f;                     // the way the fish is heading (degrees)

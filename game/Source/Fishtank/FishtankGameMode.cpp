@@ -132,7 +132,10 @@ void AFishtankGameMode::InitGame(const FString& MapName, const FString& Options,
 		}
 	}
 	// 0.3.2: -FTDrag=dx,dy holds a phone drag all the time (screen heights, x right, y down), for screenshots and tests
-	// of drag steering on a PC: -FTDrag=0,-0.08 swims ahead and climbs, -FTDrag=0.1,0 circles right.
+	// of drag steering on a PC: -FTDrag=0,-0.08 swims ahead and climbs, -FTDrag=0.1,0 circles right. 0.3.3: with dy 0
+	// the fish holds its depth (-FTDrag=0.06,0 turns gently right at one depth, the test shot for steering), and
+	// -FTDragFor=seconds lets go after that long, so the fish glides to a stop.
+	FParse::Value(FCommandLine::Get(), TEXT("FTDragFor="), StartDragFor);
 	FString DragText;
 	if (FParse::Value(FCommandLine::Get(), TEXT("FTDrag="), DragText, false))
 	{
@@ -684,7 +687,7 @@ void AFishtankGameMode::ApplyStartSwitches()
 			Fish->HoldAt(ShotSpot, ShotView);
 			Fish->LetGo();
 		}
-		Fish->SetFakeDrag(StartDrag);
+		Fish->SetFakeDrag(StartDrag, StartDragFor);
 	}
 	if (bStartBoat)
 	{

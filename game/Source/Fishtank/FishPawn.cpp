@@ -198,6 +198,7 @@ void AFishPawn::HoldAt(const FVector& Location, const FRotator& View)
 	SteerYaw = static_cast<float>(Control.Yaw);
 	SteerPitch = 0.f;
 	bSteerReady = true;
+	bHoldZSet = false;
 	Glide = 0.f;
 }
 
@@ -354,6 +355,7 @@ void AFishPawn::LeaveBoat()
 	SteerYaw = Yaw; // 0.3.2: drag steering heads off that way
 	SteerPitch = 0.f;
 	bSteerReady = true;
+	bHoldZSet = false;
 	Glide = 0.f;
 	if (APlayerController* PC = Cast<APlayerController>(GetController()))
 	{
@@ -477,16 +479,18 @@ void AFishPawn::SetTouchDrag(bool bDown, const FVector2D& Drag)
 	TouchDragY = bDown ? static_cast<float>(Drag.Y) : 0.f;
 }
 
-void AFishPawn::SetFakeDrag(const FVector2D& Drag)
+void AFishPawn::SetFakeDrag(const FVector2D& Drag, float Seconds)
 {
 	bFakeDrag = true;
+	bFakeDragLifted = false;
+	FakeDragLeft = Seconds;
 	FakeDragX = static_cast<float>(Drag.X);
 	FakeDragY = static_cast<float>(Drag.Y);
 }
 
 bool AFishPawn::DragNow(float& X, float& Y) const
 {
-	if (bFakeDrag)
+	if (bFakeDrag && !bFakeDragLifted)
 	{
 		X = FakeDragX;
 		Y = FakeDragY;
@@ -544,6 +548,22 @@ void AFishPawn::StepDragSteer(float Dt, APlayerController* PC, float& Turn)
 	{
 		ClimbAxis = KeyClimb;
 	}
+	// 0.3.3: a climb levels off just under the surface, and a dive just above the floor, so the fish doesn't press its
+	// nose into either (the 0.3.2 -FTDrag test climbed to the top and stayed nose up).
+	const FVector P = GetActorLocation();
+	if (ClimbAxis > 0.f)
+	{
+		ClimbAxis *= FMath::Clamp((static_cast<float>(Bounds.Max.Z) - 20.f - static_cast<float>(P.Z)) / 100.f, 0.f, 1.f);
+	}
+	else if (ClimbAxis < 0.f)
+	{
+		float Floor = static_cast<float>(Bounds.Min.Z);
+		if (const FSeaLayout* L = LayoutNow())
+		{
+			Floor = FMath::Max(Floor, L->GroundZ(static_cast<float>(P.X), static_cast<float>(P.Y)));
+		}
+		ClimbAxis *= FMath::Clamp((static_cast<float>(P.Z) - Floor - 60.f) / 100.f, 0.f, 1.f);
+	}
 	Speed = FMath::Max(Speed, KeyFwd);
 	if (Speed > 0.f || TurnAxis != 0.f || ClimbAxis != 0.f)
 	{
@@ -561,7 +581,24 @@ void AFishPawn::StepDragSteer(float Dt, APlayerController* PC, float& Turn)
 	Turn = YawRate / 25.f; // the fish leans into it as for a keyboard turn
 	// Climbing and diving: the nose eases toward up to 35 degrees up or down, and back to level when the drag is
 	// sideways or the finger lifts, so the fish can't end up pointing straight up or down.
-	SteerPitch = FMath::FInterpTo(SteerPitch, ClimbAxis * 35.f, Dt, 2.5f);
+	// 0.3.3: with no climb or dive asked for (a sideways drag, or -FTDrag=dx,0), the fish holds its depth: once the
+	// nose is back to level it keeps that depth, nudging up or down a little (12 degrees at most) when a rock or the
+	// floor has pushed it off.
+	float WantPitch = ClimbAxis * 35.f;
+	if (ClimbAxis != 0.f)
+	{
+		bHoldZSet = false;
+	}
+	else if (bHoldZSet)
+	{
+		WantPitch = FMath::Clamp((HoldZ - static_cast<float>(P.Z)) * 0.15f, -12.f, 12.f);
+	}
+	else if (FMath::Abs(SteerPitch) < 2.f)
+	{
+		HoldZ = static_cast<float>(P.Z);
+		bHoldZSet = true;
+	}
+	SteerPitch = FMath::FInterpTo(SteerPitch, WantPitch, Dt, 2.5f);
 	// Swim the way it heads. When the finger lifts, the swim fades out over about a second (quickly at first, as
 	// water slows a fish), so it glides to a stop. Deceleration is raised so the speed can follow the fade.
 	const bool bBoost = PC->IsInputKeyDown(EKeys::LeftShift) || PC->IsInputKeyDown(EKeys::RightShift);
@@ -642,6 +679,12 @@ void AFishPawn::Tick(float Dt)
 			NextView();
 		}
 	}
+	// 0.3.3 -FTDragFor: the held test drag lets go after that many seconds.
+	if (bFakeDrag && !bFakeDragLifted && FakeDragLeft > 0.f && !bHeld)
+	{
+		FakeDragLeft -= Dt;
+		bFakeDragLifted = FakeDragLeft <= 0.f;
+	}
 	if (PC && !bHeld && UsesDragSteer())
 	{
 		StepDragSteer(Dt, PC, Turn);
@@ -700,7 +743,8 @@ void AFishPawn::Tick(float Dt)
 			SteerYaw = static_cast<float>(PC->GetControlRotation().Yaw);
 			SteerPitch = 0.f;
 			bSteerReady = true;
-				}
+			bHoldZSet = false;
+		}
 	}
 
 	// Stay in the sea: under the surface and inside the bay.

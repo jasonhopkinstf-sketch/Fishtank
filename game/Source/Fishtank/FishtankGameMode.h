@@ -90,6 +90,7 @@ private:
 	// 0.3.2: -FTDrag=dx,dy, a phone drag held all the time (screen heights), from the -FTCam spot if there is one.
 	bool bStartDrag = false;
 	FVector2D StartDrag = FVector2D::ZeroVector;
+	float StartDragFor = 0.f; // 0.3.3: -FTDragFor=seconds, how long the -FTDrag drag is held (0: for ever)
 	bool bStartDone = false;
 	// 0.1.9: parts of the water's look switched off for a test shot, to find which part looks different once packaged:
 	// -FTOff=fog,volfog,sky,fill,caustics,dome,surface,lumen,post,fixedexposure (any of them, comma-separated).

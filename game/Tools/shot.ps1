@@ -8,8 +8,10 @@
 # 0.3.1: -Map starts with the big map open (it turns on -Hud, since the map is part of the HUD).
 # 0.3.2: -Drag "dx,dy" swims from -At as if a finger were held dragged that far on a phone (screen heights, x right,
 # y down; "0,-0.08" swims ahead and climbs). Add -Phone to run with the phone's choices (-FTPhone) as well.
+# 0.3.3: with dy 0 the fish holds its depth, so -Drag "0.06,0" shows it turning gently right at one depth (the test
+# shot for steering; a climb, as in "0,-0.08", ends at the surface). -DragFor 3 lets the drag go after 3 seconds.
 param([string]$Out = 'shots\cove.png', [string]$At = '0,-60,-3', [double]$Yaw = 90, [double]$Pitch = -5, [string]$Engine = '', [string]$Off = '', [switch]$Hud,
-	[int]$View = -1, [switch]$Boat, [string]$MapGo = '', [switch]$Map, [string]$Drag = '', [switch]$Phone)
+	[int]$View = -1, [switch]$Boat, [string]$MapGo = '', [switch]$Map, [string]$Drag = '', [double]$DragFor = 0, [switch]$Phone)
 if ($Map) { $Hud = $true }
 $game = Split-Path -Parent $PSScriptRoot
 Set-Location $game
@@ -17,5 +19,5 @@ Set-Location $game
 if (-not $Engine) { $Engine = Find-FishtankEngine }
 $outPath = [System.IO.Path]::GetFullPath((Join-Path $game $Out))
 New-Item -ItemType Directory -Force -Path (Split-Path $outPath) | Out-Null
-& "$Engine\Engine\Binaries\Win64\UnrealEditor.exe" "$game\Fishtank.uproject" -game -windowed -ResX=1600 -ResY=900 -ForceRes "-FTShot=$outPath" "-FTCam=$At,$Yaw,$Pitch" $(if ($Off) { "-FTOff=$Off" }) $(if ($Hud) { '-FTHud' }) $(if ($View -ge 0) { "-FTView=$View" }) $(if ($Boat) { '-FTBoat' }) $(if ($MapGo) { "-FTMapGo=$MapGo" }) $(if ($Map) { '-FTMap' }) $(if ($Drag) { "-FTDrag=$Drag" }) $(if ($Phone) { '-FTPhone' }) | Out-Null
+& "$Engine\Engine\Binaries\Win64\UnrealEditor.exe" "$game\Fishtank.uproject" -game -windowed -ResX=1600 -ResY=900 -ForceRes "-FTShot=$outPath" "-FTCam=$At,$Yaw,$Pitch" $(if ($Off) { "-FTOff=$Off" }) $(if ($Hud) { '-FTHud' }) $(if ($View -ge 0) { "-FTView=$View" }) $(if ($Boat) { '-FTBoat' }) $(if ($MapGo) { "-FTMapGo=$MapGo" }) $(if ($Map) { '-FTMap' }) $(if ($Drag) { "-FTDrag=$Drag" }) $(if ($DragFor -gt 0) { "-FTDragFor=$DragFor" }) $(if ($Phone) { '-FTPhone' }) | Out-Null
 if (Test-Path $outPath) { "saved $outPath" } else { 'No screenshot was saved; see game\Saved\Logs\Fishtank.log'; exit 1 }
