@@ -1363,6 +1363,39 @@ namespace SeaShapes
 			}
 			break;
 		}
+		case ECoral::Grass:
+		{
+			// 0.3.4: a tuft of sea grass for the open sand: thin bent blades, each a narrow ribbon of a few quads, so a
+			// patch costs a few dozen triangles. Swaying from nothing at the root to most at the tip.
+			const int32 Blades = 9 + FMath::FloorToInt(Rand(1, Seed) * 6.f);
+			for (int32 k = 0; k < Blades; ++k)
+			{
+				const float a = 2.f * PI * Rand(k + 10, Seed);
+				const FVector3f Out(FMath::Cos(a), FMath::Sin(a), 0.f);
+				const FVector3f Root = Out * Size * 0.12f * FMath::Sqrt(Rand(k + 20, Seed));
+				const float H = Size * (0.55f + 0.45f * Rand(k + 30, Seed));
+				const float Lean = 0.15f + 0.45f * Rand(k + 40, Seed);
+				const FVector3f Across = Turned(FVector3f(-Out.Y, Out.X, 0.f), FVector3f::UpVector, 0.6f * (Rand(k + 50, Seed) - 0.5f));
+				const float W0 = Size * (0.025f + 0.015f * Rand(k + 60, Seed));
+				const int32 Steps = 3;
+				const int32 First = M.Num();
+				for (int32 i = 0; i <= Steps; ++i)
+				{
+					const float t = static_cast<float>(i) / Steps;
+					// Up first, then bending out more towards the tip.
+					const FVector3f C = Root + FVector3f::UpVector * (H * t) + Out * (H * Lean * t * t);
+					const float W = W0 * (1.f - 0.85f * t);
+					const FLinearColor Col = Grade(0.25f + 0.75f * t);
+					M.Add(C - Across * W, FVector2f(Rand(k, Seed), t), Col);
+					M.Add(C + Across * W, FVector2f(Rand(k, Seed), t), Col);
+				}
+				for (int32 i = 0; i < Steps; ++i)
+				{
+					M.Quad(First + i * 2, First + i * 2 + 1, First + i * 2 + 3, First + i * 2 + 2);
+				}
+			}
+			break;
+		}
 		case ECoral::Weed:
 		{
 			const int32 Count = 4 + FMath::FloorToInt(Rand(2, Seed) * 4.f);

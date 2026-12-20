@@ -102,7 +102,8 @@ namespace SeaShapes
 	 * 0.3.4: Staghorn (long slanting rods with pale tips), Plate (stepped plates with an upturned lip), Finger (soft
 	 * finger coral, sways) and Whip (sea whips, sway) join the earlier kinds.
 	 */
-	enum class ECoral : uint8 { Branch, Table, Brain, Fan, Anemone, Tube, Sponge, Weed, Staghorn, Plate, Finger, Whip };
+	/** 0.3.4: Grass is a low tuft of sea grass blades for the open sand. */
+	enum class ECoral : uint8 { Branch, Table, Brain, Fan, Anemone, Tube, Sponge, Weed, Staghorn, Plate, Finger, Whip, Grass };
 	/** One coral, sponge, anemone or clump of weed, Size across, standing on the origin, painted Colour. */
 	FISHTANK_API FSeaMesh Coral(ECoral Kind, float Size, const FLinearColor& Colour, int32 Seed);
 	/** A kina (sea urchin): a dark spiny ball. */

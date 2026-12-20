@@ -232,6 +232,7 @@ namespace
 		if (S == TEXT("plate")) return ECoral::Plate;
 		if (S == TEXT("finger")) return ECoral::Finger;
 		if (S == TEXT("whip")) return ECoral::Whip;
+		if (S == TEXT("grass")) return ECoral::Grass;
 		return ECoral::Branch;
 	}
 
@@ -1289,7 +1290,7 @@ TArray<FSeaPiece> FSeaLayout::BuildPieces(bool bWithGeometry) const
 	auto CoralPieceFor = [&Pieces, &CoralPieces](int32 F, const FCoralSpot& Spot, SeaShapes::ECoral Kind, int32 Keep) -> int32
 	{
 		using SeaShapes::ECoral;
-		const bool bSoft = Kind == ECoral::Anemone || Kind == ECoral::Fan || Kind == ECoral::Weed || Kind == ECoral::Finger || Kind == ECoral::Whip;
+		const bool bSoft = Kind == ECoral::Anemone || Kind == ECoral::Fan || Kind == ECoral::Weed || Kind == ECoral::Finger || Kind == ECoral::Whip || Kind == ECoral::Grass;
 		const bool bBig = !bSoft && Spot.Size >= BigCoral;
 		const bool bMore = Keep > 1 && Spot.Index % Keep != 0;
 		const int32 Cx = FMath::Clamp(FMath::FloorToInt(Spot.At.X / CoralCell) + 20, 0, 99);
