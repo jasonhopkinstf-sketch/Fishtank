@@ -3,8 +3,12 @@
 #include "CoreMinimal.h"
 #include "SeaMesh.h"
 
-/** What a piece of the sea is drawn with. Each kind has its own material. */
-enum class ESeaSurface : uint8 { Floor, Rock, Kelp, Life, Wreck };
+/**
+ * What a piece of the sea is drawn with. Each kind has its own material. 0.3.1: Life is what sways (anemones, fans,
+ * weed); Coral is hard coral, sponges and urchins, which stay still, so their material moves no vertices (cheaper,
+ * and their shadows can be kept from frame to frame).
+ */
+enum class ESeaSurface : uint8 { Floor, Rock, Kelp, Life, Wreck, Coral };
 
 /** One piece of the fixed sea: a mesh already in world space (centimetres). */
 struct FSeaPiece
@@ -12,6 +16,12 @@ struct FSeaPiece
 	FString Name;          // also the name of its mesh asset: SM_<Name>
 	ESeaSurface Surface = ESeaSurface::Rock;
 	bool bCollision = true;
+	// 0.3.1, for coral: whether it casts a shadow, how far away it stops being drawn (cm, 0 never), whether a phone
+	// leaves it out, and whether it may be missing from the editor's build (a coral area's cell can come out empty).
+	bool bShadow = true;
+	float CullDistance = 0.f;
+	bool bPhoneExtra = false;
+	bool bOptional = false;
 	FSeaMesh Mesh;
 };
 
@@ -84,10 +94,17 @@ public:
 	bool LoadDefault(FString& OutError);
 	static FString DefaultPath();
 	/**
-	 * 0.3.0: a phone draws one coral in every this many. BuildPieces puts those in the Coral_NN pieces and the rest in
-	 * CoralMore_NN pieces, which ASeaWorld leaves out on a phone.
+	 * 0.3.0: a phone draws one coral in every this many. BuildPieces puts the rest in ...More_ pieces (0.3.1:
+	 * ReefMore_, CoralMore_, SoftMore_), which ASeaWorld leaves out on a phone.
 	 */
 	static constexpr int32 PhoneCoralKeep = 3;
+	/**
+	 * 0.3.1: coral is cut into pieces by square cells this wide (cm), and by kind: Reef_ (hard coral at least
+	 * BigCoral across, casting shadows), Coral_ (smaller hard coral, no shadow) and Soft_ (what sways, no shadow),
+	 * each with a ...More_ twin that a phone leaves out. So far-off cells can stop being drawn.
+	 */
+	static constexpr float CoralCell = 2500.f;
+	static constexpr float BigCoral = 110.f;
 	/**
 	 * 0.3.1: how high rock may come (cm, the surface is 0). Ridges in the floor ease off below RockCeiling, and no
 	 * rock's highest point (with its bumps) is above RockTop, so nothing solid breaks the surface or comes within a
@@ -108,6 +125,7 @@ public:
 	/**
 	 * 0.3.0: Count spots on the reef for extra coral (ASeaWorld::AddScannedCoral), shared out among the layout's coral
 	 * features (weed left out) by each one's count, keeping clear of what each avoids. X, Y and the ground's Z, in cm.
+	 * 0.3.1: in clumps on the rocks, like the generated coral (CoralPlan).
 	 */
 	TArray<FVector> CoralSpots(int32 Count, int32 Seed) const;
 	/** Meshes for each species, nose along +X. */
@@ -127,6 +145,15 @@ public:
 
 private:
 	struct FRidge { FVector2D A, B; float Width = 1000.f, Height = 0.f, Rock = 1.f; };
+	/** 0.3.1: one piece of a coral area's plan: where, how big, which of the area's kinds and colours. */
+	struct FCoralSpot { FVector2D At; float Size = 50.f; int32 Kind = 0; int32 Colour = 0; int32 Index = 0; };
+	/**
+	 * 0.3.1: where a coral area's pieces go. They grow in clumps ("clusters", each "spread" metres across), most
+	 * clumps on the rocks in or beside the area ("onRock", the share of them) and the rest on the area's own spots;
+	 * the biggest pieces sit in the middle of a clump, and most of a clump is one kind and one colour. "pieces"
+	 * (or "count") is how many. Count >= 0 overrides that.
+	 */
+	TArray<FCoralSpot> CoralPlan(const TSharedPtr<class FJsonObject>& O, int32 Seed, int32 Count = -1) const;
 	void PlaceRocks();
 	void AddRock(int32 Feature, const FVector2D& At, const FVector& Radii, float Yaw, float Sink, bool bPile, float Lift, int32 Seed, float Roughness);
 	float RidgeLift(float X, float Y, float* OutRockiness = nullptr) const;

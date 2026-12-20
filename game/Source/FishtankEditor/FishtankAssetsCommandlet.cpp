@@ -661,7 +661,11 @@ return float3(0.0, wave + flutter, 0.0);
 		return M;
 	}
 
-	/** Coral and the like: painted from vertex colour by LifeColourCode (richer, with a glow), swaying by SwayCode. */
+	/**
+	 * Coral and the like: painted from vertex colour by LifeColourCode (richer, with a glow), swaying by SwayCode.
+	 * 0.3.1: with no SwayCode (hard coral) the material moves no vertices, so Nanite draws it the fast way and its
+	 * shadows can be kept from one frame to the next.
+	 */
 	UMaterial* LifeMaterial(const FString& Name, const TCHAR* SwayCode, float Roughness)
 	{
 		UMaterial* M = FreshMaterial(Name);
@@ -672,9 +676,12 @@ return float3(0.0, wave + flutter, 0.0);
 		UMaterialEditingLibrary::ConnectMaterialProperty(Paint, TEXT(""), MP_BaseColor);
 		UMaterialEditingLibrary::ConnectMaterialProperty(Paint, TEXT("Glow"), MP_EmissiveColor);
 		UMaterialEditingLibrary::ConnectMaterialProperty(Const(M, Roughness, 0), TEXT(""), MP_Roughness);
-		UMaterialExpressionCustom* Sway = Custom(M, SwayCode, CMOT_Float3,
-			{ FPin(TEXT("Time"), Node<UMaterialExpressionTime>(M, -900, 300)), FPin(TEXT("UV"), Node<UMaterialExpressionTextureCoordinate>(M, -900, 400)), FPin(TEXT("Pos"), WorldPos(M, true)) }, {}, 300);
-		UMaterialEditingLibrary::ConnectMaterialProperty(Sway, TEXT(""), MP_WorldPositionOffset);
+		if (SwayCode)
+		{
+			UMaterialExpressionCustom* Sway = Custom(M, SwayCode, CMOT_Float3,
+				{ FPin(TEXT("Time"), Node<UMaterialExpressionTime>(M, -900, 300)), FPin(TEXT("UV"), Node<UMaterialExpressionTextureCoordinate>(M, -900, 400)), FPin(TEXT("Pos"), WorldPos(M, true)) }, {}, 300);
+			UMaterialEditingLibrary::ConnectMaterialProperty(Sway, TEXT(""), MP_WorldPositionOffset);
+		}
 		return M;
 	}
 
@@ -705,6 +712,12 @@ return float3(0.0, wave + flutter, 0.0);
 			UMaterial* M = LifeMaterial(TEXT("M_SeaLife"), LifeSwayCode, 0.55f);
 			Finish(M);
 			Out.Add(ESeaSurface::Life, M);
+		}
+		{
+			// 0.3.1: hard coral, sponges and urchins: the same paint, standing still.
+			UMaterial* M = LifeMaterial(TEXT("M_SeaCoral"), nullptr, 0.6f);
+			Finish(M);
+			Out.Add(ESeaSurface::Coral, M);
 		}
 		{
 			// Fish: painted by vertex colour, tails beating by per-fish data (0 beat rate, 1 phase, 2 size of beat).

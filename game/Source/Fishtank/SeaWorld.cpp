@@ -25,8 +25,13 @@ namespace
 	const TCHAR* const ScanRoots[] = { TEXT("/Game/Megascans"), TEXT("/Game/Fab") };
 	/** Words in an asset's path that mark it as reef life the cove can use. */
 	const TCHAR* const ScanWords[] = { TEXT("coral"), TEXT("sponge"), TEXT("anemone"), TEXT("seafan"), TEXT("sea_fan") };
-	/** How many scanned pieces a PC places; a phone places a third (FishtankPhone::Thin). */
-	constexpr int32 ScanCount = 900;
+	/** How many scanned pieces a PC places; a phone places a third (FishtankPhone::Thin). 0.3.1: 600, in clumps. */
+	constexpr int32 ScanCount = 600;
+	/** 0.3.1: scanned pieces smaller than this across (cm) cast no shadow and stop being drawn past ScanCull. */
+	constexpr float ScanShadowSize = 100.f;
+	constexpr int32 ScanCull = 7000;
+	/** 0.3.1: a phone stops drawing coral at this share of a PC's distance. */
+	constexpr float PhoneCullScale = 0.7f;
 	/** At most this many different scanned meshes, so a big pack doesn't load everything it has. */
 	constexpr int32 MaxScanMeshes = 32;
 
@@ -117,18 +122,20 @@ void ASeaWorld::Build(const FSeaLayout& Layout)
 		SeaMeshAsset::LoadMaterial(TEXT("M_SeaKelp")),
 		SeaMeshAsset::LoadMaterial(TEXT("M_SeaLife")),
 		SeaMeshAsset::LoadMaterial(TEXT("M_SeaWreck")),
+		SeaMeshAsset::LoadMaterial(TEXT("M_SeaCoral")),
 	};
 
 	const double Start = FPlatformTime::Seconds();
-	// 0.3.0: two thirds of the coral are in CoralMore_ pieces (see FSeaLayout::PhoneCoralKeep). A phone leaves them
-	// out. They are extras: one missing (a feature so small that the editor made it empty) doesn't mean the editor's
-	// build is out of date.
+	// 0.3.0: two thirds of the coral are in ...More_ pieces (see FSeaLayout::PhoneCoralKeep). A phone leaves them
+	// out. 0.3.1: coral pieces are optional: one missing (a cell that came out empty in the editor's build) doesn't
+	// mean the editor's build is out of date.
 	const bool bPhone = FishtankPhone::IsPhone();
-	auto IsExtra = [](const FSeaPiece& Piece) { return Piece.Name.StartsWith(TEXT("CoralMore_")); };
+	auto IsExtra = [](const FSeaPiece& Piece) { return Piece.bOptional; };
+	auto IsPhoneExtra = [](const FSeaPiece& Piece) { return Piece.bPhoneExtra; };
 	TArray<FSeaPiece> Names = Layout.BuildPieces(false);
 	if (bPhone)
 	{
-		Names.RemoveAll(IsExtra);
+		Names.RemoveAll(IsPhoneExtra);
 	}
 	TArray<UStaticMesh*> Built;
 	bAllBuilt = Names.Num() > 0;
@@ -139,13 +146,23 @@ void ASeaWorld::Build(const FSeaLayout& Layout)
 		bAllBuilt &= Mesh != nullptr || IsExtra(Piece);
 	}
 
-	auto AddStatic = [this](const FString& Name, UStaticMesh* Mesh, uint8 Surface, bool bCollision)
+	// 0.3.1: small and swaying coral casts no shadow, and coral far off stops being drawn (sooner on a phone).
+	auto Dress = [bPhone](UPrimitiveComponent* C, const FSeaPiece& Piece)
 	{
-		UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(this, *FString::Printf(TEXT("SM_%s"), *Name));
+		C->SetCastShadow(Piece.bShadow);
+		if (Piece.CullDistance > 0.f)
+		{
+			C->SetCullDistance(Piece.CullDistance * (bPhone ? PhoneCullScale : 1.f));
+		}
+	};
+	auto AddStatic = [this, &Dress](const FSeaPiece& Piece, UStaticMesh* Mesh)
+	{
+		UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(this, *FString::Printf(TEXT("SM_%s"), *Piece.Name));
 		C->SetMobility(EComponentMobility::Static);
 		C->SetStaticMesh(Mesh);
-		C->SetMaterial(0, MaterialFor(Surface));
-		C->SetCollisionProfileName(bCollision ? UCollisionProfile::BlockAll_ProfileName : UCollisionProfile::NoCollision_ProfileName);
+		C->SetMaterial(0, MaterialFor(static_cast<uint8>(Piece.Surface)));
+		C->SetCollisionProfileName(Piece.bCollision ? UCollisionProfile::BlockAll_ProfileName : UCollisionProfile::NoCollision_ProfileName);
+		Dress(C, Piece);
 		C->SetupAttachment(RootComponent);
 		C->RegisterComponent();
 		AddInstanceComponent(C);
@@ -157,7 +174,7 @@ void ASeaWorld::Build(const FSeaLayout& Layout)
 		{
 			if (Built[k])
 			{
-				AddStatic(Names[k].Name, Built[k], static_cast<uint8>(Names[k].Surface), Names[k].bCollision);
+				AddStatic(Names[k], Built[k]);
 			}
 		}
 		UE_LOG(LogSeaWorld, Log, TEXT("Sea placed from %d built meshes in %.2f s"), Names.Num(), FPlatformTime::Seconds() - Start);
@@ -169,14 +186,14 @@ void ASeaWorld::Build(const FSeaLayout& Layout)
 	TArray<FSeaPiece> Pieces = Layout.BuildPieces(true);
 	if (bPhone)
 	{
-		Pieces.RemoveAll(IsExtra);
+		Pieces.RemoveAll(IsPhoneExtra);
 	}
 	int32 Index = 0;
 	for (const FSeaPiece& Piece : Pieces)
 	{
 		if (UStaticMesh* Mesh = SeaMeshAsset::LoadBuiltMesh(Piece.Name))
 		{
-			AddStatic(Piece.Name, Mesh, static_cast<uint8>(Piece.Surface), Piece.bCollision);
+			AddStatic(Piece, Mesh);
 			continue;
 		}
 		UProceduralMeshComponent* C = NewObject<UProceduralMeshComponent>(this, *FString::Printf(TEXT("PM_%s"), *Piece.Name));
@@ -203,6 +220,7 @@ void ASeaWorld::Build(const FSeaLayout& Layout)
 		C->CreateMeshSection_LinearColor(0, V, Tris, N, UV, Piece.Mesh.C, TArray<FProcMeshTangent>(), Piece.bCollision);
 		C->SetMaterial(0, MaterialFor(static_cast<uint8>(Piece.Surface)));
 		C->SetCollisionProfileName(Piece.bCollision ? UCollisionProfile::BlockAll_ProfileName : UCollisionProfile::NoCollision_ProfileName);
+		Dress(C, Piece);
 		C->SetupAttachment(RootComponent);
 		C->RegisterComponent();
 		AddInstanceComponent(C);
@@ -290,7 +308,14 @@ int32 ASeaWorld::AddScannedCoral(const FSeaLayout& Layout)
 		C->SetMobility(EComponentMobility::Static);
 		C->SetStaticMesh(Scans[k].Mesh);
 		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		C->SetCastShadow(!bPhone);
+		// 0.3.1: only big scanned pieces cast shadows (none on a phone), and small ones stop being drawn far off.
+		const bool bSmall = 2.f * Scans[k].Bounds.BoxExtent.GetMax() < ScanShadowSize;
+		C->SetCastShadow(!bPhone && !bSmall);
+		if (bSmall)
+		{
+			const int32 Cull = bPhone ? FMath::RoundToInt(ScanCull * PhoneCullScale) : ScanCull;
+			C->SetCullDistances(Cull * 3 / 4, Cull);
+		}
 		for (int32 m = 0; m < Scans[k].Mesh->GetStaticMaterials().Num(); ++m)
 		{
 			if (UMaterialInstanceDynamic* Mid = Brightened(Scans[k].Mesh->GetMaterial(m), this))

@@ -929,7 +929,8 @@ namespace SeaShapes
 		}
 		case ECoral::Brain:
 		{
-			M = Rock(FVector3f(Size * 0.5f, Size * 0.5f, Size * 0.36f), Seed, 0.06f, 4);
+			// 0.3.1: smaller brains are cut less finely (1,280 triangles rather than 5,120).
+			M = Rock(FVector3f(Size * 0.5f, Size * 0.5f, Size * 0.36f), Seed, 0.06f, Size >= 120.f ? 4 : 3);
 			for (int32 v = 0; v < M.Num(); ++v)
 			{
 				// Winding grooves.
