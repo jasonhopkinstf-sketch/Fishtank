@@ -686,8 +686,9 @@ float3 rayCol = float3(1.0, 0.92, 0.6), edgeCol = float3(0.1, 0.7, 1.0), spotCol
 float spots = 1;
 if (scheme == 1) {
   top = float3(0.05, 0.25, 1.0); low = float3(0.9, 0.82, 0.5); tailRoot = float3(0.04, 0.2, 0.9);
-  web1 = float3(1.0, 0.72, 0.03); web2 = float3(1.0, 0.52, 0.0);
-  rayCol = float3(1.0, 0.97, 0.75); edgeCol = float3(0.03, 0.2, 1.0); spots = 0;
+  // 0.3.4: richer gold webbing and gold (not near-white) rays, so the player fish's fins read as coloured, not pale.
+  web1 = float3(1.0, 0.66, 0.0); web2 = float3(1.0, 0.42, 0.0);
+  rayCol = float3(1.0, 0.86, 0.32); edgeCol = float3(0.03, 0.2, 1.0); spots = 0;
 } else if (scheme == 2) {
   top = float3(1.0, 0.46, 0.04); low = float3(1.0, 0.58, 0.25); tailRoot = float3(1.0, 0.38, 0.02);
   web1 = float3(1.0, 0.36, 0.02); web2 = float3(1.0, 0.26, 0.0);
@@ -741,12 +742,14 @@ float webEnd = 1.0 - notch * pow(saturate(rr * 2.0), 1.5);
 float webCut = 1 - smoothstep(webEnd - 0.035, webEnd, b);
 float rimEdge = smoothstep(webEnd - 0.1, webEnd - 0.04, b) * webCut;
 col = lerp(col, edgeCol, rimEdge * (1 - ray * 0.6));
-// See-through webbing (clearest on the side fins), nearly solid rays, solid at the root where it meets the body.
-float webOp = (fin == 3) ? 0.25 : ((fin == 1) ? 0.6 : 0.45);
-webOp = lerp(0.92, webOp, smoothstep(0.03, 0.3, b));
-float rayOp = lerp(0.95, 0.75, b);
+// Webbing you can just see through (clearest on the side fins), solid rays, solid at the root where it meets the body.
+// 0.3.4: much more solid (0.3.3: tail 0.45, dorsal 0.6, side 0.25), and a solid edge: over pale sand the see-through
+// tail had all but vanished, leaving only its thin edge line.
+float webOp = (fin == 0) ? 0.82 : ((fin == 1) ? 0.85 : ((fin == 2) ? 0.78 : ((fin == 3) ? 0.5 : 0.72)));
+webOp = lerp(0.95, webOp, smoothstep(0.03, 0.3, b));
+float rayOp = lerp(1.0, 0.92, b);
 float tipFade = 1 - smoothstep(0.97, 1.0, b);
-Opac = saturate(max(webOp * webCut + rimEdge * 0.35, ray * rayOp * tipFade));
+Opac = saturate(max(max(webOp * webCut, rimEdge * 0.95), ray * rayOp * tipFade));
 Rough = lerp(0.42, 0.22, ray);
 return col;
 )");

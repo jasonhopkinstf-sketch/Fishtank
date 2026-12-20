@@ -73,8 +73,10 @@ private:
 	void DrawSteer(float Scale);
 	/** 0.3.2: the phone's first hint, for the first few seconds or until the first drag. */
 	void DrawFirstHint(float Scale);
-	/** 0.3.2: a ring of short lines (the canvas has no circles). */
-	void DrawRing(const FVector2D& At, float Radius, const FLinearColor& Colour, float Thick);
+	/** 0.3.2: a ring of short lines (the canvas has no circles). 0.3.4: leaving out the lines within SkipR of SkipAt. */
+	void DrawRing(const FVector2D& At, float Radius, const FLinearColor& Colour, float Thick, const FVector2D& SkipAt = FVector2D::ZeroVector, float SkipR = 0.f);
+	/** 0.3.4: you on the map: a solid arrow with a dark outline, Len from its middle to its tip, pointing along F. */
+	void DrawPlayerArrow(const FVector2D& At, const FVector2D& F, float Len);
 
 	UPROPERTY(Transient)
 	TObjectPtr<UTexture2D> MapPicture;
@@ -111,4 +113,7 @@ private:
 	FBox2D BoardBox = FBox2D(ForceInit);
 	FBox2D LeaveBox = FBox2D(ForceInit);
 	float SmoothDt = 1.f / 60.f;
+	/** 0.3.4: this frame's text and layout scale (DrawHUD), and the small map's size, for the small map's text. */
+	float HudScale = 1.f;
+	float MiniMapSize = 230.f;
 };
