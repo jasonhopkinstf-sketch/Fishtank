@@ -294,30 +294,41 @@ float AFishPawn::SightClear(const FRotator& ArmRot, float Want) const
 	return Want;
 }
 
-void AFishPawn::ReefScores(float& CameraLeft, float& CameraRight) const
+float AFishPawn::ReefScore(float LookYaw) const
 {
-	CameraLeft = CameraRight = 0.f;
+	// 0.3.5: 0.3.4 measured rock only along one straight line out each side, a few points on it, so a field of
+	// bommies a little ahead of or behind that line counted for nothing and side-on stayed over open sand (the 0.3.4
+	// view2 and view3 shots). Now every rock near enough counts, by how much of the picture it would fill: its height
+	// above the sand times its width, less with distance, and only within about 45 degrees of the way the camera looks
+	// (a 90 degree picture), most near the middle.
 	const FSeaLayout* L = LayoutNow();
 	if (!L)
 	{
-		return;
+		return 0.f;
 	}
-	// Rock standing on the floor across the fish, nearer counting more, out to about 26 m (the water hides most past
-	// that). Camera on the left looks across the fish to its right (yaw + 90), and the other way round.
 	const FVector P = GetActorLocation();
-	for (int32 i = 0; i < 2; ++i)
+	const FVector Way = FRotator(0.f, LookYaw, 0.f).Vector();
+	float Score = 0.f;
+	for (const FSeaObstacle& O : L->GetObstacles())
 	{
-		const FVector Way = FRotator(0.f, BodyRot.Yaw + (i == 0 ? 90.f : -90.f), 0.f).Vector();
-		float Score = 0.f;
-		for (const float D : { 300.f, 600.f, 1000.f, 1500.f, 2000.f, 2600.f })
+		const double Dx = O.Centre.X - P.X, Dy = O.Centre.Y - P.Y;
+		const float D = static_cast<float>(FMath::Sqrt(Dx * Dx + Dy * Dy));
+		if (D < 150.f || D > 2600.f)
 		{
-			const FVector Q = P + Way * D;
-			const float X = static_cast<float>(Q.X), Y = static_cast<float>(Q.Y);
-			const float Rock = FMath::Clamp(L->GroundZ(X, Y) - L->SeabedZ(X, Y), 0.f, 400.f);
-			Score += Rock / (1.f + D / 1000.f);
+			continue;
 		}
-		(i == 0 ? CameraLeft : CameraRight) = Score;
+		const float Cos = static_cast<float>((Dx * Way.X + Dy * Way.Y) / D);
+		const float InView = FMath::SmoothStep(0.6f, 0.95f, Cos);
+		if (InView <= 0.f)
+		{
+			continue;
+		}
+		const float X = static_cast<float>(O.Centre.X), Y = static_cast<float>(O.Centre.Y);
+		const float Height = FMath::Clamp(static_cast<float>(O.Centre.Z + O.Radii.Z) - L->SeabedZ(X, Y), 0.f, 500.f);
+		const float Width = FMath::Min(static_cast<float>(O.Radii.X + O.Radii.Y), 800.f);
+		Score += InView * Height * Width / (100.f * (1.f + D / 800.f));
 	}
+	return Score;
 }
 
 void AFishPawn::SetView(int32 Index)
@@ -342,6 +353,7 @@ void AFishPawn::SetView(int32 Index)
 		// reef beyond shows above it.
 		Arm->SocketOffset = FVector(0.f, 0.f, Dist * 0.1f);
 		SideCheck = 0.f; // pick the side with reef behind the fish at once
+		SideTurn = 90.f;
 		break;
 	case 3:
 		Arm->SocketOffset = FVector(0.f, 0.f, Dist * 0.06f);
@@ -862,24 +874,65 @@ void AFishPawn::Tick(float Dt)
 		// 0.3.4: from whichever side has reef behind the fish (checked every second and a half, and only changed when
 		// the other side is clearly better, so it doesn't flip back and forth). The orbit picks its side when you
 		// choose it and keeps it, so it never swings round behind or in front of the fish to change sides.
+		// 0.3.5: side-on may also turn up to 25 degrees (at a pinch 40) toward the front or back of the fish, whichever
+		// puts the most reef in the picture (ReefScore), still showing the fish's flank; straight across is preferred.
+		// The orbit weighs each side by the reef along its whole swing.
 		SideCheck -= Dt;
 		if (SideCheck <= 0.f)
 		{
-			SideCheck = CameraView == 2 ? 1.5f : 1.0e9f;
-			float OnLeft = 0.f, OnRight = 0.f;
-			ReefScores(OnLeft, OnRight);
-			const float Here = SideSign > 0 ? OnLeft : OnRight;
-			const float There = SideSign > 0 ? OnRight : OnLeft;
-			if (There > Here * 1.3f + 40.f)
+			const float Yaw0 = static_cast<float>(BodyRot.Yaw);
+			if (CameraView == 2)
 			{
-				SideSign = -SideSign;
+				SideCheck = 1.5f;
+				const float Here = ReefScore(Yaw0 + SideTurn * SideSign);
+				float Best = -1.f;
+				int32 BestSign = SideSign;
+				float BestTurn = SideTurn;
+				for (const int32 Sign : { 1, -1 })
+				{
+					for (const float Turn : { 90.f, 65.f, 115.f, 50.f, 130.f })
+					{
+						const float Prefer = Turn == 90.f ? 1.f : ((Turn == 65.f || Turn == 115.f) ? 0.85f : 0.7f);
+						const float Score = ReefScore(Yaw0 + Turn * Sign) * Prefer;
+						if (Score > Best)
+						{
+							Best = Score;
+							BestSign = Sign;
+							BestTurn = Turn;
+						}
+					}
+				}
+				if (Best > Here * 1.3f + 60.f)
+				{
+					SideSign = BestSign;
+					SideTurn = BestTurn;
+				}
+			}
+			else
+			{
+				float OnSide[2] = { 0.f, 0.f };
+				for (int32 i = 0; i < 2; ++i)
+				{
+					for (const float Turn : { 55.f, 90.f, 125.f })
+					{
+						OnSide[i] += ReefScore(Yaw0 + Turn * (i == 0 ? 1.f : -1.f));
+					}
+				}
+				const float Here = SideSign > 0 ? OnSide[0] : OnSide[1];
+				const float There = SideSign > 0 ? OnSide[1] : OnSide[0];
+				if (There > Here * 1.3f + 60.f)
+				{
+					SideSign = -SideSign;
+				}
+				// Once the sea is there to measure, the orbit keeps the side it chose.
+				SideCheck = LayoutNow() ? 1.0e9f : 0.5f;
 			}
 		}
 		if (CameraView == 2)
 		{
 			// Side-on, 0.3.4 second round: from a little above, looking 17 degrees down at the fish (was 5), so the reef
 			// and the sand round it are in the picture rather than the fish alone against open sand.
-			ArmRot = FRotator(FMath::Max(-17.f, LowestPitch()), BodyRot.Yaw + 90.f * SideSign, 0.f);
+			ArmRot = FRotator(FMath::Max(-17.f, LowestPitch()), BodyRot.Yaw + SideTurn * SideSign, 0.f);
 		}
 		else
 		{

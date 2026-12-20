@@ -149,8 +149,11 @@ private:
 	 * camera out of solid things).
 	 */
 	float SightClear(const FRotator& ArmRot, float Want) const;
-	/** 0.3.4: how much reef stands across the fish for side-on: seen with the camera on its left, and on its right. */
-	void ReefScores(float& CameraLeft, float& CameraRight) const;
+	/**
+	 * 0.3.5: how much reef a camera looking along LookYaw (degrees) past the fish would have in the picture: the rocks
+	 * (and the coral on them) within about 26 m and 45 degrees of that way, bigger and nearer counting more.
+	 */
+	float ReefScore(float LookYaw) const;
 
 	UPROPERTY(VisibleAnywhere)
 	TObjectPtr<USphereComponent> Body;
@@ -192,6 +195,7 @@ private:
 	float ShownDist = 115.f; // 0.3.4: the distance now, eased in and out
 	int32 SideSign = 1;      // 0.3.4 side-on and orbit: 1 the camera on the fish's left, -1 on its right
 	float SideCheck = 0.f;   // 0.3.4 side-on: seconds until the sides are compared again
+	float SideTurn = 90.f;   // 0.3.5 side-on: how far round from the fish's heading the camera looks (65 to 115, at most 50 to 130)
 
 	// 0.3.0 the glass-bottom boat.
 	TWeakObjectPtr<AGlassBoat> Aboard;
