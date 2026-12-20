@@ -88,6 +88,13 @@ public:
 	 * CoralMore_NN pieces, which ASeaWorld leaves out on a phone.
 	 */
 	static constexpr int32 PhoneCoralKeep = 3;
+	/**
+	 * 0.3.1: how high rock may come (cm, the surface is 0). Ridges in the floor ease off below RockCeiling, and no
+	 * rock's highest point (with its bumps) is above RockTop, so nothing solid breaks the surface or comes within a
+	 * metre of it.
+	 */
+	static constexpr float RockCeiling = -170.f;
+	static constexpr float RockTop = -120.f;
 
 	/** The sand and rock under the water at X, Y (no rocks on top): Z in cm, negative below the surface. */
 	float SeabedZ(float X, float Y) const;

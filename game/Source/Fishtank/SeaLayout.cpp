@@ -557,8 +557,25 @@ float FSeaLayout::SeabedZ(float X, float Y) const
 	// Long swells in the sand, a little rubble, and ripples across the bay.
 	Z += 120.f * SeaNoise::Fbm(Q, 4, 7);
 	Z += 6.f * FMath::Sin(Y / 45.f + 2.f * SeaNoise::Value(FVector3f(X / 600.f, Y / 600.f, 0.f), 9));
-	Z += RidgeLift(X, Y);
-	return Z;
+	// 0.3.1: rock ridges stay under the water. The points rose 9 m from a floor 6 m down and broke the surface,
+	// which from below read as flat-topped dark walls cut off at the surface. The lift now eases off smoothly as it
+	// nears RockCeiling, so a ridge flattens into a shallow reef flat with a rounded edge instead of a cut. Where the
+	// sand itself is already that shallow (the beach), a ridge adds nothing.
+	float Lift = RidgeLift(X, Y);
+	const float Room = RockCeiling - Z;
+	if (Room <= 1.f)
+	{
+		Lift = 0.f;
+	}
+	else
+	{
+		const float Ease = FMath::Min(250.f, 0.5f * Room);
+		if (Lift > Room - Ease)
+		{
+			Lift = Room - Ease * FMath::Exp(-(Lift - (Room - Ease)) / Ease);
+		}
+	}
+	return Z + Lift;
 }
 
 float FSeaLayout::GroundZ(float X, float Y) const
@@ -586,10 +603,26 @@ float FSeaLayout::GroundZ(float X, float Y) const
 
 void FSeaLayout::AddRock(int32 Feature, const FVector2D& At, const FVector& Radii, float Yaw, float Sink, bool bPile, float Lift, int32 Seed, float Roughness)
 {
-	FSeaObstacle& O = Obstacles.AddDefaulted_GetRef();
 	const float Base = bPile ? GroundZ(At.X, At.Y) : SeabedZ(At.X, At.Y);
-	O.Centre = FVector(At.X, At.Y, Base + Radii.Z * (1.f - 2.f * Sink) + Lift);
-	O.Radii = Radii;
+	FVector R = Radii;
+	float CentreZ = Base + R.Z * (1.f - 2.f * Sink) + Lift;
+	// 0.3.1: no rock reaches the surface. SeaShapes::Rock pushes a point out by up to about 1 + 0.7 * Roughness of
+	// its radius, so the top is kept under RockTop with that much to spare: first by squashing the rock (down to a
+	// third of its height, which reads as a flat-topped reef block), then by sinking it further into the ground.
+	const float Bulge = 1.f + 0.8f * Roughness;
+	if (CentreZ + R.Z * Bulge > RockTop)
+	{
+		const float Fit = (RockTop - Base - Lift) / FMath::Max(1.f - 2.f * Sink + Bulge, 0.1f);
+		R.Z = FMath::Max(Fit, R.Z * 0.35f);
+		CentreZ = FMath::Min(Base + R.Z * (1.f - 2.f * Sink) + Lift, RockTop - R.Z * Bulge);
+		if (CentreZ + R.Z * Bulge < Base + 20.f)
+		{
+			return; // it would be buried whole (on the beach): leave it out
+		}
+	}
+	FSeaObstacle& O = Obstacles.AddDefaulted_GetRef();
+	O.Centre = FVector(At.X, At.Y, CentreZ);
+	O.Radii = R;
 	O.Yaw = Yaw;
 	O.Feature = Feature;
 	O.Seed = Seed;
