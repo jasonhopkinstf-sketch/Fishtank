@@ -1252,19 +1252,32 @@ namespace SeaShapes
 			});
 			if (Tips.Num() >= 2)
 			{
+				// 0.3.4: solid lace. The web is cut into three bands out from the hub, each its own shade (deep, a brighter
+				// lace band, then the colour), so the fan reads as patterned and opaque. Vertex alpha tells the material how
+				// much light comes through (LifeColourCode's Sub): little, so a fan against the light doesn't glow pale.
 				const FLinearColor WebIn = Shade(Deep, 0.9f), WebOut = Shade(Colour, 0.75f);
-				const int32 h = M.Add(FVector3f(0.f, Hub.X, Hub.Y), FVector2f(0.f, Hub.Y / Size * 0.3f), WebIn);
-				int32 Prev = -1;
-				for (const FVector2f& T : Tips)
+				const float Ring[] = { 0.f, 0.45f, 0.72f, 0.93f };
+				const FLinearColor RingCol[] = { WebIn, Shade(Colour, 0.55f), Shade(Tip, 0.85f), WebOut };
+				TArray<int32> Prev;
+				for (int32 t = 0; t < Tips.Num(); ++t)
 				{
-					// A little in from the tip, so the twigs' bright ends stand out past the web's edge.
-					const FVector2f E = Hub + (T - Hub) * 0.93f;
-					const int32 e = M.Add(FVector3f(0.f, E.X, E.Y), FVector2f(0.f, E.Y / Size * 0.3f), WebOut);
-					if (Prev >= 0)
+					TArray<int32> Here;
+					for (int32 r = 0; r < 4; ++r)
 					{
-						M.Tri(h, Prev, e);
+						const FVector2f E = Hub + (Tips[t] - Hub) * Ring[r];
+						FLinearColor Col = RingCol[r];
+						Col.A = 0.35f;
+						Here.Add(M.Add(FVector3f(0.f, E.X, E.Y), FVector2f(0.f, E.Y / Size * 0.3f), Col));
 					}
-					Prev = e;
+					if (Prev.Num() == 4)
+					{
+						M.Tri(Prev[0], Prev[1], Here[1]);
+						for (int32 r = 1; r < 3; ++r)
+						{
+							M.Quad(Prev[r], Prev[r + 1], Here[r + 1], Here[r]);
+						}
+					}
+					Prev = MoveTemp(Here);
 				}
 			}
 			break;

@@ -316,7 +316,8 @@ c = saturate(pow(c, float3(1.2, 1.2, 1.2)) * 1.2);
 float depth = max(-Pos.z / 100.0, 0.0);
 float bright = saturate((max(c.r, max(c.g, c.b)) - 0.55) * 2.5);
 Glow = c * bright * (0.1 * exp(-depth / 25.0) + 0.3 * smoothstep(8.0, 30.0, depth));
-Sub = c * 0.6 * exp(-depth / 38.0);
+// 0.3.4: times the vertex alpha (1 on most life; sea fans set less, so they stay solid lace against the light).
+Sub = c * 0.6 * exp(-depth / 38.0) * Col.a;
 return c;
 )");
 
