@@ -148,6 +148,10 @@ namespace
 	// and coral pink that settles on the tops and shoulders and thins down the sides (following the rock's shape),
 	// mottled at 10 to 25 cm with pale margins; the stone underneath has six warm tones and faint strata; the violet
 	// sponge is gone and cracks are shaded more gently.
+	// 0.3.5: in the 0.3.4 shots the rocks were plain pale grey-white with no crust to see (snow or plaster, worst from
+	// the boat). The stone was too bright (up to 0.8) and the crust too pale and too thin off the very tops. Now the
+	// stone is darker warm tan, ochre and grey-brown (0.25 to 0.5), and a clear rose, mauve and coral-pink crust covers
+	// most of the tops and shoulders in soft-edged patches, with green and olive algae among it on what faces up.
 	// Octaves of value noise: about 18 m, 4.5 m, 0.7 m, 23 cm and 9 cm.
 	const TCHAR* RockCode = TEXT(R"(
 float3 p = Pos / 100.0;
@@ -184,57 +188,64 @@ float grit = nz[4];
 float up = saturate(Nrm.z * 0.5 + 0.5);
 float depth = max(-p.z, 0.0);
 float shallow = saturate((30.0 - depth) / 20.0);
-// Stone: six warm tones (rust-brown, sandstone, ochre, rosy limestone, cream limestone, terracotta) chosen from rock to
-// rock by the 18 m octave, warmer or greyer across each by the 4.5 m one, with faint strata along the height.
-float3 rust = float3(0.56, 0.33, 0.21);
-float3 sandstone = float3(0.68, 0.53, 0.36);
-float3 ochre = float3(0.74, 0.5, 0.24);
-float3 rosy = float3(0.74, 0.58, 0.5);
-float3 cream = float3(0.8, 0.71, 0.56);
-float3 terra = float3(0.68, 0.39, 0.27);
+// Stone: six warm tones (rust-brown, sandstone, ochre, grey-brown, sandy tan, terracotta) chosen from rock to rock by
+// the 18 m octave, warmer or greyer across each by the 4.5 m one, with faint strata along the height.
+// 0.3.5: darker. 0.3.4's stone was 0.56 to 0.8 (cream at 0.8, 0.71, 0.56), which under the bright sun and the caustics
+// read as near-white plaster or snow, and its pale crust vanished on it. Real stone is about 0.2 to 0.4; these sit at
+// 0.25 to 0.47 and the variations below are capped at 0.5, so the sun lights the rock without blowing it out.
+float3 rust = float3(0.38, 0.23, 0.15);
+float3 sandstone = float3(0.45, 0.35, 0.23);
+float3 ochre = float3(0.47, 0.32, 0.15);
+float3 greyBrown = float3(0.34, 0.3, 0.25);
+float3 sandTan = float3(0.47, 0.39, 0.28);
+float3 terra = float3(0.43, 0.25, 0.17);
 float3 stone = lerp(rust, sandstone, smoothstep(0.22, 0.34, region));
 stone = lerp(stone, ochre, smoothstep(0.36, 0.46, region));
-stone = lerp(stone, cream, smoothstep(0.46, 0.56, region));
-stone = lerp(stone, rosy, smoothstep(0.56, 0.66, region));
+stone = lerp(stone, greyBrown, smoothstep(0.46, 0.56, region));
+stone = lerp(stone, sandTan, smoothstep(0.56, 0.66, region));
 stone = lerp(stone, terra, smoothstep(0.68, 0.78, region));
-stone = lerp(stone, stone * float3(1.08, 1.0, 0.86), smoothstep(0.4, 0.7, big));
-stone = lerp(stone, dot(stone, float3(0.3, 0.59, 0.11)) * float3(1.02, 0.98, 0.94), 0.25 * smoothstep(0.55, 0.85, mid));
+stone = lerp(stone, stone * float3(1.06, 1.0, 0.88), smoothstep(0.4, 0.7, big));
+stone = lerp(stone, dot(stone, float3(0.3, 0.59, 0.11)) * float3(1.02, 0.98, 0.94), 0.2 * smoothstep(0.55, 0.85, mid));
 float strata = sin(p.z * 5.5 + big * 7.0 + mid * 2.0);
-stone *= (1.0 + 0.05 * strata) * lerp(0.86, 1.08, mid) * lerp(0.92, 1.04, grit);
+stone *= (1.0 + 0.05 * strata) * lerp(0.88, 1.05, mid) * lerp(0.93, 1.03, grit);
+stone = min(stone, float3(0.5, 0.5, 0.5));
 // Cracks and hollows: shade, not colour (gentler than 0.3.3, which read as blue-black blotches under the water light).
 float crevice = 1.0 - smoothstep(0.1, 0.34, mid * 0.7 + fine * 0.3);
-// 0.3.4: coralline crust follows the rock's shape. 0.3.3's crust was hard-edged blotches half a metre to a metre
-// across in saturated pink, magenta, purple and red, which read as paint splashes on every rock. Now it is a thin
-// living skin that settles on what faces up and out (the tops and shoulders of each rock, thinning down the sides),
-// with a soft, wandering edge; inside it, small mottles of 10 to 25 cm (the two finest octaves) and pale margins,
-// as real crust grows. Its colours are muted rose, dusty mauve and coral pink, never blue-purple.
+// 0.3.5: coralline crust that shows. 0.3.3's was hard-edged paint splashes; 0.3.4's soft skin was so pale (pink lerped
+// a third of the way to white at its margins, on near-white stone) and so thin on anything but the very tops (it
+// started only where a face looked more than halfway up) that it was gone. Now it covers most of each rock's top and
+// shoulders and reaches some way down the sides, in patches a metre or two across (the 4.5 m and 0.7 m octaves) with
+// soft edges about 20 cm wide, mottled inside at 10 to 25 cm; its colours are clear rose, mauve and coral pink (about
+// half as bright as 0.3.4's, and twice as saturated), and its edges are only a little lighter than its middle.
 float cover = smoothstep(0.3, 0.7, big * 0.5 + region * 0.5);
-float cap = smoothstep(0.5, 0.82, up + 0.22 * (mid - 0.5) + 0.12 * (cover - 0.5));
-float mottle = smoothstep(0.32, 0.68, fine * 0.6 + grit * 0.4);
-float crustMask = cap * lerp(0.45, 0.85, mottle) * (0.55 + 0.45 * shallow);
-// A few small crust spots lower down the sides too, 10 to 20 cm, soft-edged.
-crustMask = max(crustMask, smoothstep(0.66, 0.8, grit * 0.65 + fine * 0.35) * (1.0 - cap) * 0.45 * (0.5 + 0.5 * shallow));
+float cap = smoothstep(0.38, 0.78, up + 0.25 * (mid - 0.5) + 0.15 * (cover - 0.5));
+float patchy = smoothstep(0.32, 0.58, big * 0.45 + mid * 0.55);
+float mottle = smoothstep(0.3, 0.7, fine * 0.6 + grit * 0.4);
+float crustMask = cap * lerp(0.35, 1.0, patchy) * lerp(0.7, 1.0, mottle) * (0.7 + 0.3 * shallow);
+// Smaller patches lower down the sides too, 20 to 40 cm, soft-edged.
+crustMask = max(crustMask, smoothstep(0.55, 0.72, mid * 0.5 + fine * 0.5) * (1.0 - cap) * 0.65 * (0.6 + 0.4 * shallow));
 float hue = saturate(big * 0.6 + region * 0.4);
-float3 crust = lerp(float3(0.93, 0.56, 0.6), float3(0.82, 0.5, 0.64), smoothstep(0.32, 0.48, hue));
-crust = lerp(crust, float3(0.74, 0.52, 0.68), smoothstep(0.5, 0.62, hue));
-crust = lerp(crust, float3(0.94, 0.5, 0.44), smoothstep(0.64, 0.76, hue));
-// Pale margins where the crust thins out, and a little paler in its finest mottles.
+float3 crust = lerp(float3(0.72, 0.25, 0.36), float3(0.56, 0.24, 0.46), smoothstep(0.32, 0.48, hue));
+crust = lerp(crust, float3(0.62, 0.3, 0.52), smoothstep(0.5, 0.62, hue));
+crust = lerp(crust, float3(0.78, 0.32, 0.27), smoothstep(0.64, 0.76, hue));
+// A little lighter at the patch edges, where the crust thins, and in its finest mottles (pink, not white).
 float margin = saturate(crustMask * (1.0 - crustMask) * 4.0);
-crust = lerp(crust, float3(0.98, 0.86, 0.84), 0.3 * margin + 0.12 * smoothstep(0.7, 0.95, grit));
-// Turf: green-gold fuzz on the lit tops where the crust leaves room.
-float turfMask = smoothstep(0.52, 0.72, mid * 0.6 + grit * 0.4) * smoothstep(0.62, 0.92, up) * (0.35 + 0.65 * shallow) * (1.0 - cap * 0.8);
-float3 turf = lerp(float3(0.5, 0.56, 0.18), float3(0.74, 0.66, 0.24), grit);
+crust = lerp(crust, crust * 1.18 + float3(0.04, 0.03, 0.03), 0.5 * margin + 0.2 * smoothstep(0.7, 0.95, grit));
+// Algae: green and olive fuzz on what faces up, between and over the crust's patches (thinner where the crust is
+// thick), so the tops are mottled pink and green.
+float turfMask = smoothstep(0.45, 0.7, mid * 0.6 + grit * 0.4) * smoothstep(0.55, 0.9, up) * (0.4 + 0.6 * shallow) * (1.0 - 0.65 * crustMask);
+float3 turf = lerp(float3(0.2, 0.32, 0.07), float3(0.38, 0.4, 0.1), smoothstep(0.3, 0.7, grit));
 // Encrusting sponge: small warm patches on the sides (orange, lemon or red), 10 to 20 cm, soft-edged.
 float spongeMask = smoothstep(0.78, 0.88, grit * 0.6 + fine * 0.4) * (1.0 - 0.8 * up) * (1.0 - cap);
-float3 sponge = lerp(float3(1.0, 0.52, 0.14), float3(1.0, 0.82, 0.24), smoothstep(0.35, 0.45, big));
-sponge = lerp(sponge, float3(0.92, 0.32, 0.22), smoothstep(0.55, 0.65, big));
+float3 sponge = lerp(float3(0.85, 0.36, 0.06), float3(0.85, 0.66, 0.1), smoothstep(0.35, 0.45, big));
+sponge = lerp(sponge, float3(0.75, 0.2, 0.12), smoothstep(0.55, 0.65, big));
 // Small pale polyp dots.
-float dots = smoothstep(0.86, 0.9, grit) * smoothstep(0.4, 0.6, fine) * 0.4;
+float dots = smoothstep(0.86, 0.9, grit) * smoothstep(0.4, 0.6, fine) * 0.3;
 float3 col = stone;
-col = lerp(col, turf, turfMask * 0.7);
-col = lerp(col, crust, crustMask * 0.8);
+col = lerp(col, crust, crustMask * 0.9);
+col = lerp(col, turf, turfMask * 0.75);
 col = lerp(col, sponge, spongeMask * 0.75);
-col = lerp(col, float3(1.0, 0.86, 0.82), dots);
+col = lerp(col, float3(0.8, 0.64, 0.6), dots);
 // Depth: darker in cracks and underneath, but warm, not black.
 col *= 1.0 - 0.3 * crevice;
 col *= lerp(0.74, 1.0, smoothstep(0.1, 0.55, up));
@@ -284,15 +295,17 @@ float3 sand = lerp(float3(0.37, 0.33, 0.24), float3(0.62, 0.57, 0.43), saturate(
 // not as pale stone: richer brown stone, more and bigger patches of coralline and turf, darker in the hollows.
 // 0.3.4: the crust as on the rocks (M_SeaRock): muted rose, mauve and coral pink (no blue-purple), soft-edged, settling
 // on what faces up and thinning down the wall, mottled at the finer octave, rather than hard saturated blotches.
-float3 rock = lerp(float3(0.44, 0.27, 0.18), float3(0.62, 0.45, 0.3), smoothstep(0.05, 0.95, n));
-rock = lerp(rock, float3(0.7, 0.58, 0.44), 0.35 * smoothstep(0.55, 0.85, nz[0]));
-float3 crust = lerp(float3(0.93, 0.56, 0.6), float3(0.78, 0.52, 0.66), smoothstep(0.4, 0.55, nz[0]));
-crust = lerp(crust, float3(0.94, 0.5, 0.44), smoothstep(0.62, 0.74, nz[0]));
-float3 turf = float3(0.52, 0.58, 0.2);
+// 0.3.5: as on the rocks, darker warm stone (0.25 to 0.45, was up to 0.7) and a clearer, more saturated crust with
+// green-olive algae on what faces up; 0.3.4's pale pink on pale stone read as grey-white from a distance.
+float3 rock = lerp(float3(0.3, 0.19, 0.12), float3(0.44, 0.33, 0.22), smoothstep(0.05, 0.95, n));
+rock = lerp(rock, float3(0.36, 0.31, 0.25), 0.35 * smoothstep(0.55, 0.85, nz[0]));
+float3 crust = lerp(float3(0.72, 0.25, 0.36), float3(0.56, 0.24, 0.46), smoothstep(0.4, 0.55, nz[0]));
+crust = lerp(crust, float3(0.78, 0.32, 0.27), smoothstep(0.62, 0.74, nz[0]));
+float3 turf = lerp(float3(0.2, 0.32, 0.07), float3(0.38, 0.4, 0.1), nz[1]);
 float faceUp = saturate(Nrm.z);
-rock = lerp(rock, turf, 0.55 * smoothstep(0.5, 0.72, nz[0]) * faceUp * (1.0 - smoothstep(0.5, 0.7, nz[1])));
-float crustCap = smoothstep(0.15, 0.75, faceUp + 0.3 * (nz[0] - 0.5));
-rock = lerp(rock, crust, 0.7 * crustCap * smoothstep(0.35, 0.7, nz[1]));
+float crustCap = smoothstep(0.1, 0.65, faceUp + 0.3 * (nz[0] - 0.5));
+rock = lerp(rock, crust, 0.85 * crustCap * smoothstep(0.3, 0.6, nz[1]));
+rock = lerp(rock, turf, 0.6 * smoothstep(0.5, 0.72, nz[0]) * faceUp * (1.0 - smoothstep(0.55, 0.75, nz[1])));
 rock *= lerp(0.8, 1.0, smoothstep(0.25, 0.6, nz[1]));
 // Noise along the edge where sand meets rock, so it isn't a straight hard line.
 float s = smoothstep(0.2, 0.8, Sand.r + (n - 0.5) * 0.3);
