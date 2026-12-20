@@ -248,19 +248,67 @@ namespace
 
 namespace HeroFishShapes
 {
+	/**
+	 * The species, each built from a look: 0 the test fish, then four bright original reef fish (working names). Not
+	 * real species: the shapes and colours are made up, chosen to be bright and pretty up close.
+	 */
+	static TArray<TPair<FString, FHeroLook>> MakeSpecies()
+	{
+		TArray<TPair<FString, FHeroLook>> Out;
+		Out.Emplace(FString(TEXT("Test fish")), FHeroLook());
+		{
+			// Slender and quick: blue with gold stripes along it, a gold face, a forked gold tail edged in blue.
+			FHeroLook K;
+			K.Height = 0.3f; K.Width = 0.13f; K.DeepestAt = 0.42f; K.TailRoot = 0.22f; K.Nose = 0.75f;
+			K.Eye = 0.028f; K.EyeUp = 0.35f; K.Dorsal = 0.75f; K.Anal = 0.8f; K.SideFin = 0.9f; K.BellyFin = 0.85f;
+			K.DorsalStart = 0.25f; K.DorsalEnd = 0.88f; K.AnalStart = 0.55f; K.Fork = 0.06f; K.Scheme = 1;
+			Out.Emplace(FString(TEXT("Goldline")), K);
+		}
+		{
+			// Chunky and round-nosed: orange with four slim slanted white bands edged in black, big side fins.
+			FHeroLook K;
+			K.Height = 0.45f; K.Width = 0.18f; K.DeepestAt = 0.4f; K.TailRoot = 0.25f; K.Nose = 0.5f;
+			K.Eye = 0.034f; K.Mouth = 1.1f; K.Dorsal = 0.85f; K.Anal = 0.9f; K.SideFin = 1.15f; K.TailFin = 0.9f;
+			K.DorsalStart = 0.25f; K.Fork = -0.03f; K.Scheme = 2;
+			Out.Emplace(FString(TEXT("Emberband")), K);
+		}
+		{
+			// Violet in front fading to yellow behind, violet spots on the yellow, tall dorsal and anal fins.
+			FHeroLook K;
+			K.Height = 0.36f; K.Width = 0.14f; K.DeepestAt = 0.36f; K.TailRoot = 0.2f; K.Nose = 0.65f;
+			K.Eye = 0.032f; K.Dorsal = 1.1f; K.Anal = 1.1f; K.DorsalStart = 0.3f; K.Fork = 0.02f; K.Scheme = 3;
+			Out.Emplace(FString(TEXT("Duskfin")), K);
+		}
+		{
+			// Deep and flat like a disc: lime with pink spots, pink-edged fins.
+			FHeroLook K;
+			K.Height = 0.6f; K.Width = 0.12f; K.DeepestAt = 0.45f; K.TailRoot = 0.2f; K.Nose = 0.55f;
+			K.Eye = 0.03f; K.EyeUp = 0.35f; K.Mouth = 0.9f; K.Dorsal = 0.8f; K.Anal = 0.9f; K.BellyFin = 0.9f;
+			K.DorsalStart = 0.2f; K.DorsalEnd = 0.92f; K.AnalStart = 0.45f; K.Fork = -0.01f; K.Scheme = 4;
+			Out.Emplace(FString(TEXT("Limelace")), K);
+		}
+		return Out;
+	}
+
+	static const TArray<TPair<FString, FHeroLook>>& AllSpecies()
+	{
+		static const TArray<TPair<FString, FHeroLook>> List = MakeSpecies();
+		return List;
+	}
+
 	int32 NumSpecies()
 	{
-		return 1;
+		return AllSpecies().Num();
 	}
 
 	FHeroLook Species(int32 N)
 	{
-		return FHeroLook();
+		return AllSpecies()[FMath::Clamp(N, 0, NumSpecies() - 1)].Value;
 	}
 
 	FString SpeciesName(int32 N)
 	{
-		return TEXT("Test fish");
+		return AllSpecies()[FMath::Clamp(N, 0, NumSpecies() - 1)].Key;
 	}
 
 	FString MeshName(int32 N, bool bFins)

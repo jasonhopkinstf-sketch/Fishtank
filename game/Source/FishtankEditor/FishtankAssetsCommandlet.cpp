@@ -821,9 +821,17 @@ int32 UFishtankAssetsCommandlet::Main(const FString& Params)
 	{
 		Failed += SaveMesh(TEXT("Fish_") + Sp.Id, Layout.BuildSpecies(Sp), FishMaterial, false, false) ? 0 : 1;
 	}
-	// The detail test fish (HeroFish.h), 24 cm long.
-	Failed += SaveMesh(TEXT("HeroFish_Body"), HeroFishShapes::Body(24.f), SeaMeshAsset::LoadMaterial(TEXT("M_HeroFishBody")), false, false) ? 0 : 1;
-	Failed += SaveMesh(TEXT("HeroFish_Fins"), HeroFishShapes::Fins(24.f), SeaMeshAsset::LoadMaterial(TEXT("M_HeroFishFin")), false, false) ? 0 : 1;
+	// The detailed fish (HeroFish.h), 24 cm long: the test fish (HeroFish_Body, HeroFish_Fins) and each reef species
+	// (HeroFish1_Body and so on), all painted by the same two materials.
+	UMaterialInterface* HeroBodyMat = SeaMeshAsset::LoadMaterial(TEXT("M_HeroFishBody"));
+	UMaterialInterface* HeroFinMat = SeaMeshAsset::LoadMaterial(TEXT("M_HeroFishFin"));
+	for (int32 h = 0; h < HeroFishShapes::NumSpecies(); ++h)
+	{
+		const FHeroLook Look = HeroFishShapes::Species(h);
+		UE_LOG(LogFishtankAssets, Display, TEXT("  Detailed fish %d: %s"), h, *HeroFishShapes::SpeciesName(h));
+		Failed += SaveMesh(HeroFishShapes::MeshName(h, false), HeroFishShapes::Body(Look, 24.f), HeroBodyMat, false, false) ? 0 : 1;
+		Failed += SaveMesh(HeroFishShapes::MeshName(h, true), HeroFishShapes::Fins(Look, 24.f), HeroFinMat, false, false) ? 0 : 1;
+	}
 	UE_LOG(LogFishtankAssets, Display, TEXT("Built %d sea pieces and %d species in %.1f s, %d failed"), Pieces.Num(), Layout.GetSpecies().Num(), FPlatformTime::Seconds() - Start, Failed);
 	return Failed == 0 ? 0 : 1;
 }
