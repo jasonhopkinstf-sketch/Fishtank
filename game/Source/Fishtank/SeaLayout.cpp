@@ -557,8 +557,25 @@ float FSeaLayout::SeabedZ(float X, float Y) const
 	// Long swells in the sand, a little rubble, and ripples across the bay.
 	Z += 120.f * SeaNoise::Fbm(Q, 4, 7);
 	Z += 6.f * FMath::Sin(Y / 45.f + 2.f * SeaNoise::Value(FVector3f(X / 600.f, Y / 600.f, 0.f), 9));
-	Z += RidgeLift(X, Y);
-	return Z;
+	// 0.3.1: rock ridges stay under the water. The points rose 9 m from a floor 6 m down and broke the surface,
+	// which from below read as flat-topped dark walls cut off at the surface. The lift now eases off smoothly as it
+	// nears RockCeiling, so a ridge flattens into a shallow reef flat with a rounded edge instead of a cut. Where the
+	// sand itself is already that shallow (the beach), a ridge adds nothing.
+	float Lift = RidgeLift(X, Y);
+	const float Room = RockCeiling - Z;
+	if (Room <= 1.f)
+	{
+		Lift = 0.f;
+	}
+	else
+	{
+		const float Ease = FMath::Min(250.f, 0.5f * Room);
+		if (Lift > Room - Ease)
+		{
+			Lift = Room - Ease * FMath::Exp(-(Lift - (Room - Ease)) / Ease);
+		}
+	}
+	return Z + Lift;
 }
 
 float FSeaLayout::GroundZ(float X, float Y) const
@@ -586,10 +603,27 @@ float FSeaLayout::GroundZ(float X, float Y) const
 
 void FSeaLayout::AddRock(int32 Feature, const FVector2D& At, const FVector& Radii, float Yaw, float Sink, bool bPile, float Lift, int32 Seed, float Roughness)
 {
-	FSeaObstacle& O = Obstacles.AddDefaulted_GetRef();
 	const float Base = bPile ? GroundZ(At.X, At.Y) : SeabedZ(At.X, At.Y);
-	O.Centre = FVector(At.X, At.Y, Base + Radii.Z * (1.f - 2.f * Sink) + Lift);
-	O.Radii = Radii;
+	FVector R = Radii;
+	float CentreZ = Base + static_cast<float>(R.Z) * (1.f - 2.f * Sink) + Lift;
+	// 0.3.1: no rock reaches the surface. SeaShapes::Rock pushes a point out by up to about 1 + 0.7 * Roughness of
+	// its radius, so the top is kept under RockTop with that much to spare: first by squashing the rock (down to a
+	// third of its height, which reads as a flat-topped reef block), then by sinking it further into the ground.
+	const float Bulge = 1.f + 0.8f * Roughness;
+	if (CentreZ + static_cast<float>(R.Z) * Bulge > RockTop)
+	{
+		const float Fit = (RockTop - Base - Lift) / FMath::Max(1.f - 2.f * Sink + Bulge, 0.1f);
+		const float Height = FMath::Max(Fit, static_cast<float>(R.Z) * 0.35f);
+		R.Z = Height;
+		CentreZ = FMath::Min(Base + Height * (1.f - 2.f * Sink) + Lift, RockTop - Height * Bulge);
+		if (CentreZ + Height * Bulge < Base + 20.f)
+		{
+			return; // it would be buried whole (on the beach): leave it out
+		}
+	}
+	FSeaObstacle& O = Obstacles.AddDefaulted_GetRef();
+	O.Centre = FVector(At.X, At.Y, CentreZ);
+	O.Radii = R;
 	O.Yaw = Yaw;
 	O.Feature = Feature;
 	O.Seed = Seed;
@@ -694,6 +728,134 @@ void FSeaLayout::PlaceRocks()
 const FSeaSpecies* FSeaLayout::FindSpecies(const FString& Id) const
 {
 	return Species.FindByPredicate([&Id](const FSeaSpecies& S) { return S.Id == Id; });
+}
+
+TArray<FSeaLayout::FCoralSpot> FSeaLayout::CoralPlan(const TSharedPtr<FJsonObject>& O, int32 Seed, int32 Count) const
+{
+	TArray<FCoralSpot> Plan;
+	if (Count < 0)
+	{
+		Count = static_cast<int32>(Num(O, TEXT("pieces"), Num(O, TEXT("count"), 20)));
+	}
+	Count = FMath::Clamp(Count, 0, 2000);
+	if (Count == 0)
+	{
+		return Plan;
+	}
+	const FVector2f Size = Range(O, TEXT("size"), 40.f, 120.f);
+	TArray<FString> Kinds;
+	O->TryGetStringArrayField(TEXT("kinds"), Kinds);
+	const int32 NumKinds = FMath::Max(Kinds.Num(), 1);
+	const int32 NumColours = FMath::Max(Rows(O, TEXT("colours")).Num(), 1);
+	const int32 Clusters = FMath::Clamp(static_cast<int32>(Num(O, TEXT("clusters"), FMath::Max(1, Count / 7))), 1, Count);
+	const float Spread = FMath::Max(Num(O, TEXT("spread"), 1.8), 0.3) * M;
+	const float OnRock = Num(O, TEXT("onRock"), 0.75);
+
+	// The rocks in or beside the area, each as likely to be picked as its footprint is big.
+	const TArray<TArray<double>> Line = Rows(O, TEXT("line"));
+	const TArray<double> Around = Nums(O, TEXT("around"));
+	const float Jitter = Num(O, TEXT("jitter"), 3.0) * M;
+	TArray<FVector2D> L;
+	for (const TArray<double>& P : Line)
+	{
+		if (P.Num() >= 2)
+		{
+			L.Add(FVector2D(P[0] * M, P[1] * M));
+		}
+	}
+	TArray<const FSeaObstacle*> Rocks;
+	TArray<float> Weights;
+	float TotalWeight = 0.f;
+	for (const FSeaObstacle& R : Obstacles)
+	{
+		if (R.Feature < 0 || R.Radii.Z < 40.f)
+		{
+			continue;
+		}
+		const FVector2D C(R.Centre.X, R.Centre.Y);
+		bool bNear = false;
+		if (L.Num() >= 2)
+		{
+			for (int32 k = 0; k + 1 < L.Num() && !bNear; ++k)
+			{
+				float T = 0.f;
+				bNear = SegmentDistance(C, L[k], L[k + 1], T) < Jitter + 300.f;
+			}
+		}
+		else if (Around.Num() >= 3)
+		{
+			bNear = FVector2D::Distance(C, FVector2D(Around[0], Around[1]) * M) < Around[2] * M + 200.f;
+		}
+		if (bNear)
+		{
+			const float Footprint = static_cast<float>(R.Radii.X * R.Radii.Y);
+			Rocks.Add(&R);
+			Weights.Add(Footprint);
+			TotalWeight += Footprint;
+		}
+	}
+
+	// Where each clump grows: on a rock's upper surface, or on the area's own spots.
+	const TArray<FVector2D> Open = L.Num() ? AlongLine(Line, Clusters, Jitter, Seed) : InDisc(Around, Clusters, Seed);
+	if (Open.Num() == 0 && Rocks.Num() == 0)
+	{
+		return Plan;
+	}
+	TArray<FVector2D> Centres;
+	for (int32 c = 0; c < Clusters; ++c)
+	{
+		if (Rocks.Num() > 0 && (Open.Num() == 0 || SeaNoise::Rand(c, Seed + 501) < OnRock))
+		{
+			float Pick = SeaNoise::Rand(c, Seed + 502) * TotalWeight;
+			int32 k = 0;
+			while (k + 1 < Rocks.Num() && Pick > Weights[k])
+			{
+				Pick -= Weights[k];
+				++k;
+			}
+			const FSeaObstacle& R = *Rocks[k];
+			const float A = 2.f * PI * SeaNoise::Rand(c, Seed + 503);
+			const float D = 0.7f * FMath::Sqrt(SeaNoise::Rand(c, Seed + 504));
+			const FVector2D Local(FMath::Cos(A) * D * R.Radii.X, FMath::Sin(A) * D * R.Radii.Y);
+			const double Yaw = FMath::DegreesToRadians(static_cast<double>(R.Yaw));
+			Centres.Add(FVector2D(R.Centre.X + Local.X * FMath::Cos(Yaw) - Local.Y * FMath::Sin(Yaw), R.Centre.Y + Local.X * FMath::Sin(Yaw) + Local.Y * FMath::Cos(Yaw)));
+		}
+		else
+		{
+			Centres.Add(Open[c % Open.Num()]);
+		}
+	}
+
+	// The pieces of each clump: mostly the clump's own kind and colour, the biggest in the middle.
+	for (int32 i = 0; i < Count; ++i)
+	{
+		const int32 c = i % Clusters;
+		const float A = 2.f * PI * SeaNoise::Rand(i, Seed + 511);
+		const float D = FMath::Sqrt(SeaNoise::Rand(i, Seed + 512));
+		FCoralSpot& Spot = Plan.AddDefaulted_GetRef();
+		Spot.Index = i;
+		Spot.At = Centres[c] + FVector2D(FMath::Cos(A), FMath::Sin(A)) * D * Spread;
+		Spot.Size = FMath::Lerp(Size.X, Size.Y, SeaNoise::Rand(i + 70, Seed)) * (1.25f - 0.4f * D);
+		const bool bOwnKind = SeaNoise::Rand(i, Seed + 513) < 0.6f;
+		const bool bOwnColour = SeaNoise::Rand(i, Seed + 514) < 0.5f;
+		Spot.Kind = FMath::Min(static_cast<int32>(SeaNoise::Rand(bOwnKind ? c : i + 72, bOwnKind ? Seed + 515 : Seed) * NumKinds), NumKinds - 1);
+		Spot.Colour = FMath::Min(static_cast<int32>(SeaNoise::Rand(bOwnColour ? c : i + 71, bOwnColour ? Seed + 516 : Seed) * NumColours), NumColours - 1);
+	}
+
+	// Keep clear of what the area avoids (an arch's opening, the reef's channel).
+	const TArray<TArray<double>> Discs = Rows(O, TEXT("avoid"));
+	Plan.RemoveAll([&Discs](const FCoralSpot& P)
+	{
+		for (const TArray<double>& D : Discs)
+		{
+			if (D.Num() >= 3 && FVector2D::DistSquared(P.At, FVector2D(D[0], D[1]) * M) < FMath::Square(D[2] * M))
+			{
+				return true;
+			}
+		}
+		return false;
+	});
+	return Plan;
 }
 
 FSeaMesh FSeaLayout::BuildSpecies(const FSeaSpecies& Sp) const
@@ -921,6 +1083,38 @@ TArray<FSeaPiece> FSeaLayout::BuildPieces(bool bWithGeometry) const
 		return Z;
 	};
 
+	// 0.3.1: the coral piece a planned coral goes in, by kind, size, cell and whether a phone draws it (see
+	// FSeaLayout::CoralCell): its index in Pieces, made the first time it is asked for.
+	TMap<FString, int32> CoralPieces;
+	auto CoralPieceFor = [&Pieces, &CoralPieces](int32 F, const FCoralSpot& Spot, SeaShapes::ECoral Kind) -> int32
+	{
+		using SeaShapes::ECoral;
+		const bool bSoft = Kind == ECoral::Anemone || Kind == ECoral::Fan || Kind == ECoral::Weed;
+		const bool bBig = !bSoft && Spot.Size >= BigCoral;
+		const bool bMore = Spot.Index % PhoneCoralKeep != 0;
+		const int32 Cx = FMath::Clamp(FMath::FloorToInt(Spot.At.X / CoralCell) + 20, 0, 99);
+		const int32 Cy = FMath::Clamp(FMath::FloorToInt(Spot.At.Y / CoralCell) + 20, 0, 99);
+		const FString Name = FString::Printf(TEXT("%s%s_%02d_%02d_%02d"), bSoft ? TEXT("Soft") : (bBig ? TEXT("Reef") : TEXT("Coral")), bMore ? TEXT("More") : TEXT(""), F, Cx, Cy);
+		if (const int32* Found = CoralPieces.Find(Name))
+		{
+			return *Found;
+		}
+		FSeaPiece& Piece = Pieces.AddDefaulted_GetRef();
+		Piece.Name = Name;
+		Piece.Surface = bSoft ? ESeaSurface::Life : ESeaSurface::Coral;
+		Piece.bCollision = false;
+		// Only the big hard coral casts a shadow: small or swaying pieces' shadows are a few pixels each, and a
+		// swaying one's shadow has to be drawn again every frame.
+		Piece.bShadow = bBig;
+		// The water hides almost everything past 50 to 60 m, so small pieces stop being drawn a little beyond that
+		// (measured from the middle of their cell, which is up to about 18 m from its edge).
+		Piece.CullDistance = bBig ? 11000.f : (bSoft ? 6000.f : 7500.f);
+		Piece.bPhoneExtra = bMore;
+		// A cell can come out empty once coral that would hang over a drop is left out.
+		Piece.bOptional = true;
+		return CoralPieces.Add(Name, Pieces.Num() - 1);
+	};
+
 	// Everything else, in the order the layout lists it.
 	for (int32 F = 0; F < Features.Num(); ++F)
 	{
@@ -949,10 +1143,19 @@ TArray<FSeaPiece> FSeaLayout::BuildPieces(bool bWithGeometry) const
 			else if (Type == TEXT("kelp")) NewPiece(TEXT("Kelp"), ESeaSurface::Kelp, false);
 			else if (Type == TEXT("coral"))
 			{
-				NewPiece(TEXT("Coral"), ESeaSurface::Life, false);
-				NewPiece(TEXT("CoralMore"), ESeaSurface::Life, false);
+				TArray<FString> Kinds;
+				O->TryGetStringArrayField(TEXT("kinds"), Kinds);
+				for (const FCoralSpot& Spot : CoralPlan(O, Seed))
+				{
+					CoralPieceFor(F, Spot, CoralKind(Kinds.IsValidIndex(Spot.Kind) ? Kinds[Spot.Kind] : FString()));
+				}
 			}
-			else if (Type == TEXT("kina")) NewPiece(TEXT("Kina"), ESeaSurface::Life, false);
+			else if (Type == TEXT("kina"))
+			{
+				FSeaPiece& Kina = NewPiece(TEXT("Kina"), ESeaSurface::Coral, false);
+				Kina.bShadow = false;
+				Kina.CullDistance = 6000.f;
+			}
 			else if (Type == TEXT("crustaceans")) NewPiece(TEXT("Crawlers"), ESeaSurface::Life, false);
 			continue;
 		}
@@ -999,16 +1202,63 @@ TArray<FSeaPiece> FSeaLayout::BuildPieces(bool bWithGeometry) const
 				Piece.Mesh.Append(Plant);
 			}
 		}
-		else if (Type == TEXT("coral") || Type == TEXT("kina") || Type == TEXT("crustaceans"))
+		else if (Type == TEXT("coral"))
+		{
+			TArray<FString> Kinds;
+			O->TryGetStringArrayField(TEXT("kinds"), Kinds);
+			TArray<FLinearColor> Colours;
+			for (const TArray<double>& C : Rows(O, TEXT("colours")))
+			{
+				Colours.Add(Colour(C, FLinearColor::White));
+			}
+			if (Colours.Num() == 0)
+			{
+				Colours.Add(FLinearColor(0.8f, 0.3f, 0.5f));
+			}
+			for (const FCoralSpot& Spot : CoralPlan(O, Seed))
+			{
+				const SeaShapes::ECoral Kind = CoralKind(Kinds.IsValidIndex(Spot.Kind) ? Kinds[Spot.Kind] : FString());
+				const float X = Spot.At.X, Y = Spot.At.Y;
+				float Up = 1.f;
+				const float Here = Stand(X, Y, Up);
+				// 0.3.1: nothing grows to within 60 cm of the surface. Coral stands up to about 1.2 times its size, so on
+				// a shallow rock top it is made smaller, or left out where there is little room. (Which piece it goes in
+				// still follows the plan's size, so the editor's build and the game agree on the names.)
+				const float Room = -60.f - Here;
+				if (Room < 0.4f * Spot.Size)
+				{
+					continue;
+				}
+				const float S = FMath::Min(Spot.Size, Room / 1.2f);
+				// On rock or the wreck, only where there is something to stand on all round: a spot on a thin beam
+				// or the very edge of a rock has a drop close by, and whatever stood there would hang over it, so it
+				// is skipped. The sea floor itself, steep as the drop-off is, always counts as firm.
+				bool bFirm = Here <= SeabedZ(X, Y) + 10.f;
+				for (int32 k = 0; k < 4 && !bFirm; ++k)
+				{
+					const float A = PI * 0.5f * k + 0.4f;
+					float NearUp = 1.f;
+					if (Stand(X + FMath::Cos(A) * S * 0.3f, Y + FMath::Sin(A) * S * 0.3f, NearUp) < Here - S * 0.35f)
+					{
+						break;
+					}
+					bFirm = k == 3;
+				}
+				if (!bFirm)
+				{
+					continue;
+				}
+				FSeaMesh Thing = SeaShapes::Coral(Kind, S, Colours[FMath::Clamp(Spot.Colour, 0, Colours.Num() - 1)], Seed * 1000 + Spot.Index);
+				// Sunk a little into the surface, more on a slope, so no edge of it hangs in the water.
+				const float Z = Here - S * (0.08f + 0.25f * (1.f - Up));
+				Thing.Transform(FTransform3f(FRotator3f(0.f, 360.f * SeaNoise::Rand(Spot.Index + 90, Seed), 0.f), FVector3f(X, Y, Z)));
+				Pieces[CoralPieceFor(F, Spot, Kind)].Mesh.Append(Thing);
+			}
+		}
+		else if (Type == TEXT("kina") || Type == TEXT("crustaceans"))
 		{
 			const int32 Count = FMath::Clamp(static_cast<int32>(Num(O, TEXT("count"), 20)), 1, 2000);
 			const FVector2f Size = Range(O, TEXT("size"), 40.f, 120.f);
-			TArray<FString> Kinds;
-			O->TryGetStringArrayField(TEXT("kinds"), Kinds);
-			if (Kinds.Num() == 0)
-			{
-				Kinds.Add(TEXT("branch"));
-			}
 			TArray<FLinearColor> Colours;
 			for (const TArray<double>& C : Rows(O, TEXT("colours")))
 			{
@@ -1019,60 +1269,25 @@ TArray<FSeaPiece> FSeaLayout::BuildPieces(bool bWithGeometry) const
 				Colours.Add(FLinearColor(0.8f, 0.3f, 0.5f));
 			}
 			const bool bCrab = Bool(O, TEXT("crab"), false);
-			// 0.3.0: coral comes in two pieces. One in every PhoneCoralKeep goes in Coral_NN and the rest in
-			// CoralMore_NN, which a phone leaves out (ASeaWorld::Build), so the phone draws a third of the coral.
-			const bool bCoral = Type == TEXT("coral");
-			const int32 MainIndex = Pieces.Num();
-			NewPiece(bCoral ? TEXT("Coral") : (Type == TEXT("kina") ? TEXT("Kina") : TEXT("Crawlers")), ESeaSurface::Life, false);
-			const int32 MoreIndex = bCoral ? Pieces.Num() : INDEX_NONE;
-			if (bCoral)
+			const bool bKina = Type == TEXT("kina");
+			// 0.3.1: urchins stay still, so they are drawn with the hard coral (no swaying, no shadow).
+			FSeaPiece& Piece = NewPiece(bKina ? TEXT("Kina") : TEXT("Crawlers"), bKina ? ESeaSurface::Coral : ESeaSurface::Life, false);
+			if (bKina)
 			{
-				NewPiece(TEXT("CoralMore"), ESeaSurface::Life, false);
+				Piece.bShadow = false;
+				Piece.CullDistance = 6000.f;
 			}
 			const TArray<FVector2D> Pts = Spots(Count);
 			for (int32 i = 0; i < Pts.Num(); ++i)
 			{
 				const float S = FMath::Lerp(Size.X, Size.Y, SeaNoise::Rand(i + 70, Seed));
 				const FLinearColor Col = Colours[FMath::Min(static_cast<int32>(SeaNoise::Rand(i + 71, Seed) * Colours.Num()), Colours.Num() - 1)];
-				FSeaMesh Thing;
-				if (Type == TEXT("coral"))
-				{
-					const FString& Kind = Kinds[FMath::Min(static_cast<int32>(SeaNoise::Rand(i + 72, Seed) * Kinds.Num()), Kinds.Num() - 1)];
-					Thing = SeaShapes::Coral(CoralKind(Kind), S, Col, Seed * 1000 + i);
-				}
-				else if (Type == TEXT("kina"))
-				{
-					Thing = SeaShapes::Kina(S * 0.5f, Seed * 1000 + i);
-				}
-				else
-				{
-					Thing = SeaShapes::Crustacean(S, bCrab, Col, Seed * 1000 + i);
-				}
+				FSeaMesh Thing = bKina ? SeaShapes::Kina(S * 0.5f, Seed * 1000 + i) : SeaShapes::Crustacean(S, bCrab, Col, Seed * 1000 + i);
 				float Up = 1.f;
 				const float Here = Stand(Pts[i].X, Pts[i].Y, Up);
-				// On rock or the wreck, only where there is something to stand on all round: a spot on a thin beam
-				// or the very edge of a rock has a drop close by, and whatever stood there would hang over it, so it
-				// is skipped. The sea floor itself, steep as the drop-off is, always counts as firm.
-				bool bFirm = Here <= SeabedZ(Pts[i].X, Pts[i].Y) + 10.f;
-				for (int32 k = 0; k < 4 && !bFirm; ++k)
-				{
-					const float A = PI * 0.5f * k + 0.4f;
-					float NearUp = 1.f;
-					if (Stand(Pts[i].X + FMath::Cos(A) * S * 0.3f, Pts[i].Y + FMath::Sin(A) * S * 0.3f, NearUp) < Here - S * 0.35f)
-					{
-						break;
-					}
-					bFirm = k == 3;
-				}
-				if (!bFirm)
-				{
-					continue;
-				}
-				// Sunk a little into the surface, more on a slope, so no edge of it hangs in the water.
 				const float Z = Here - S * (0.08f + 0.25f * (1.f - Up));
 				Thing.Transform(FTransform3f(FRotator3f(0.f, 360.f * SeaNoise::Rand(i + 90, Seed), 0.f), FVector3f(Pts[i].X, Pts[i].Y, Z)));
-				const bool bMore = MoreIndex != INDEX_NONE && i % PhoneCoralKeep != 0;
-				Pieces[bMore ? MoreIndex : MainIndex].Mesh.Append(Thing);
+				Piece.Mesh.Append(Thing);
 			}
 		}
 	}
@@ -1113,7 +1328,7 @@ TArray<FVector> FSeaLayout::CoralSpots(int32 Count, int32 Seed) const
 		{
 			continue;
 		}
-		const int32 W = FMath::Max(1, static_cast<int32>(Num(O, TEXT("count"), 20)));
+		const int32 W = FMath::Max(1, static_cast<int32>(Num(O, TEXT("pieces"), Num(O, TEXT("count"), 20))));
 		Areas.Add(O);
 		Weights.Add(W);
 		Total += W;
@@ -1130,12 +1345,11 @@ TArray<FVector> FSeaLayout::CoralSpots(int32 Count, int32 Seed) const
 		{
 			continue;
 		}
+		// 0.3.1: in clumps on the rocks, as the area's own coral (CoralPlan), with a seed of their own.
 		const int32 S = Seed + static_cast<int32>(Num(O, TEXT("seed"), a)) * 7919;
-		const TArray<TArray<double>> Line = Rows(O, TEXT("line"));
-		const TArray<FVector2D> Pts = Avoiding(Line.Num() ? AlongLine(Line, N, Num(O, TEXT("jitter"), 3.0) * M, S) : InDisc(Nums(O, TEXT("around")), N, S), O);
-		for (const FVector2D& P : Pts)
+		for (const FCoralSpot& Spot : CoralPlan(O, S, N))
 		{
-			Out.Add(FVector(P.X, P.Y, GroundZ(P.X, P.Y)));
+			Out.Add(FVector(Spot.At.X, Spot.At.Y, GroundZ(Spot.At.X, Spot.At.Y)));
 		}
 	}
 	return Out;

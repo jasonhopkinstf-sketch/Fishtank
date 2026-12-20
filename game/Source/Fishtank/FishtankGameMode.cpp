@@ -39,8 +39,14 @@ namespace
 	// The water's colour near the surface and at the bottom of the drop-off, and how thick it is at each (times the
 	// WaterDensity setting). Thinner than 0.2.x (0.9 everywhere): about 45 to 50 m can be seen in the shallows, and
 	// the colour fades more gently with distance and depth than real water would.
-	const FLinearColor ShallowWater(0.03f, 0.17f, 0.38f);
-	const FLinearColor DeepWater(0.005f, 0.035f, 0.12f);
+	// 0.3.1: lighter and less saturated near the surface (was 0.03, 0.17, 0.38), so the view at eye level reads as
+	// clear sunlit blue rather than a band of dark saturated blue, and matches the water colour the surface eases into
+	// towards the horizon (M_SeaSurface). The deep is lifted a little too (was 0.005, 0.035, 0.12).
+	const FLinearColor ShallowWater(0.07f, 0.32f, 0.62f);
+	const FLinearColor DeepWater(0.01f, 0.07f, 0.2f);
+	// 0.3.1: a phone draws no volumetric fog (see SpawnWater), so it has none of the sun's light scattered in the
+	// water: its fog is this much brighter to make up for it.
+	constexpr float PhoneFogLift = 1.25f;
 	constexpr float ShallowFog = 0.5f;
 	constexpr float DeepFog = 0.75f;
 }
@@ -199,6 +205,7 @@ void AFishtankGameMode::StartPlay()
 			V->Set(TEXT("75"), ECVF_SetByGameSetting);
 		}
 		// 0.3.0: the light shafts come from the volumetric fog; on a phone it is worked out on a coarser grid.
+		// (0.3.1: a phone draws no volumetric fog at all, SpawnWater; this grid is kept for tests that turn it on.)
 		static const TCHAR* PhoneFog[][2] = {
 			{ TEXT("r.VolumetricFog.GridPixelSize"), TEXT("16") },
 			{ TEXT("r.VolumetricFog.GridSizeZ"), TEXT("64") },
@@ -224,6 +231,25 @@ void AFishtankGameMode::StartPlay()
 		else
 		{
 			UE_LOG(LogFishtank, Warning, TEXT("No setting called %s"), Q[0]);
+		}
+	}
+	// 0.3.1: the hard, square-edged rock shadows (and 0.2.2's saw-edged patches where the seabed shadowed itself).
+	// What fits every test so far: they come only with the virtual shadow maps (0.2.2: gone with them off), not from
+	// the sun's width (0.2.2: 0.5, 1 and 4 degrees alike) or Nanite's shadow detail (0.2.3: r.Shadow.NaniteLODBias 0
+	// changed nothing). The virtual shadow maps soften shadows by marching rays through the shadow map, and where a
+	// ray passes behind a steep surface they guess what is there by extending that surface's slope as a flat plane
+	// (up to 5 to 1 by default). On rock sides that face along the sun, that plane runs out past the rock and casts a
+	// shadow bigger than the rock with straight edges; on bumpy sand it lands on the next bump. This stops the
+	// extension; the shadows stay soft-edged. -FTOff=smrtfix leaves Unreal's default, for comparison.
+	if (!IsOff(TEXT("smrtfix")))
+	{
+		if (IConsoleVariable* V = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Shadow.Virtual.SMRT.ExtrapolateMaxSlopeDirectional")))
+		{
+			V->Set(TEXT("0"), ECVF_SetByGameSetting);
+		}
+		else
+		{
+			UE_LOG(LogFishtank, Warning, TEXT("No setting called r.Shadow.Virtual.SMRT.ExtrapolateMaxSlopeDirectional"));
 		}
 	}
 	for (const TPair<FString, FString>& C : TestCvars)
@@ -316,7 +342,7 @@ void AFishtankGameMode::HideSeaPartsForTest(AActor* Sea) const
 			C->SetCastShadow(false);
 		}
 		if ((IsOff(TEXT("kelp")) && Is(TEXT("Kelp_")))
-			|| (IsOff(TEXT("coral")) && (Is(TEXT("Coral_")) || Is(TEXT("CoralMore_")) || Is(TEXT("Scan_")) || Is(TEXT("Kina_")) || Is(TEXT("Crawlers_"))))
+			|| (IsOff(TEXT("coral")) && (Is(TEXT("Reef")) || Is(TEXT("Coral")) || Is(TEXT("Soft")) || Is(TEXT("Scan_")) || Is(TEXT("Kina_")) || Is(TEXT("Crawlers_"))))
 			|| (IsOff(TEXT("wreck")) && Is(TEXT("Wreck_"))))
 		{
 			C->SetVisibility(false);
@@ -426,7 +452,10 @@ void AFishtankGameMode::SpawnWater()
 		F->SetFogInscatteringColor(ShallowWater);
 		F->SetFogMaxOpacity(1.f);
 		F->SetStartDistance(0.f);
-		F->SetVolumetricFog(!IsOff(TEXT("volfog")));
+		// 0.3.1: no volumetric fog on a phone. It was the light shafts' cost there: a grid of cells through the
+		// water, each lit by the sun through the caustics light function, every frame. The phone keeps the plain
+		// height fog (a little brighter, PhoneFogLift) and the caustics on the bottom.
+		F->SetVolumetricFog(!IsOff(TEXT("volfog")) && !bPhone);
 		F->SetVolumetricFogScatteringDistribution(0.75f);
 		F->SetVolumetricFogAlbedo(FColor(150, 215, 255));
 		F->SetVolumetricFogExtinctionScale(0.8f * Density);
@@ -533,7 +562,7 @@ void AFishtankGameMode::SetDepthLight()
 	{
 		// Bright clear blue near the surface, deep blue and a little thicker at the drop-off.
 		const float Density = GetDefault<UFishtankSettings>()->WaterDensity;
-		WaterFog->SetFogInscatteringColor(FMath::Lerp(DeepWater, ShallowWater, F));
+		WaterFog->SetFogInscatteringColor(FMath::Lerp(DeepWater, ShallowWater, F) * (FishtankPhone::IsPhone() ? PhoneFogLift : 1.f));
 		WaterFog->SetFogDensity(FMath::Lerp(DeepFog, ShallowFog, F) * Density);
 	}
 	// Auto exposure would brighten the deep straight back up; hold it down from +1.3 (Unreal's default is +1),
@@ -655,6 +684,7 @@ void AFishtankGameMode::WriteSettingsNote() const
 		TEXT("r.Lumen.HardwareRayTracing"), TEXT("r.RayTracing"), TEXT("r.Substrate"), TEXT("r.LightFunctionQuality"),
 		TEXT("r.VolumetricFog.LightFunction"), TEXT("r.SkyLight.RealTimeReflectionCapture.TimeSlice"), TEXT("r.Lumen.ScreenProbeGather"),
 		TEXT("r.Lumen.TranslucencyVolume.Enable"), TEXT("r.Lumen.ScreenProbeGather.DownsampleFactor"),
+		TEXT("r.Shadow.Virtual.SMRT.ExtrapolateMaxSlopeDirectional"), TEXT("r.Shadow.Virtual.SMRT.RayCountDirectional"),
 	};
 	FString Note = FString::Printf(TEXT("build=%s editor=%d rhi=%s featurelevel=%d off=%s\n"),
 #if UE_BUILD_SHIPPING
