@@ -259,12 +259,15 @@ float3 sand = lerp(float3(0.37, 0.33, 0.24), float3(0.62, 0.57, 0.43), saturate(
 // 0.3.1: the same warm stone as the rocks (M_SeaRock), with patches of pink-to-mauve coralline crust and green-gold
 // turf rather than one lilac coat.
 // 0.3.3: warmer stone (rust-brown to ochre-sandstone), and the crust in smaller patches of pink, purple or red.
-float3 rock = lerp(float3(0.56, 0.34, 0.22), float3(0.7, 0.52, 0.32), smoothstep(0.05, 0.95, n));
-float3 crust = lerp(float3(1.0, 0.4, 0.58), float3(0.6, 0.3, 0.86), smoothstep(0.4, 0.55, nz[0]));
+// 0.3.4: deeper and more crusted, as the reef ridges' flanks are rock to their foot now and they should read as reef,
+// not as pale stone: richer brown stone, more and bigger patches of coralline and turf, darker in the hollows.
+float3 rock = lerp(float3(0.42, 0.25, 0.17), float3(0.6, 0.42, 0.27), smoothstep(0.05, 0.95, n));
+float3 crust = lerp(float3(1.0, 0.36, 0.56), float3(0.58, 0.28, 0.86), smoothstep(0.4, 0.55, nz[0]));
 crust = lerp(crust, float3(0.9, 0.22, 0.24), smoothstep(0.6, 0.72, nz[0]));
-float3 turf = float3(0.55, 0.58, 0.18);
-rock = lerp(rock, turf, 0.6 * smoothstep(0.55, 0.75, nz[0]) * saturate(Nrm.z) * (1.0 - smoothstep(0.5, 0.7, nz[1])));
-rock = lerp(rock, crust, 0.8 * smoothstep(0.62, 0.78, nz[1] + 0.1 * saturate(Nrm.z)));
+float3 turf = float3(0.5, 0.6, 0.16);
+rock = lerp(rock, turf, 0.65 * smoothstep(0.5, 0.7, nz[0]) * saturate(Nrm.z) * (1.0 - smoothstep(0.5, 0.7, nz[1])));
+rock = lerp(rock, crust, 0.85 * smoothstep(0.55, 0.72, nz[1] + 0.1 * saturate(Nrm.z)));
+rock *= lerp(0.75, 1.0, smoothstep(0.25, 0.6, nz[1]));
 // Noise along the edge where sand meets rock, so it isn't a straight hard line.
 float s = smoothstep(0.2, 0.8, Sand.r + (n - 0.5) * 0.3);
 Rough = lerp(0.8, 0.95, s);

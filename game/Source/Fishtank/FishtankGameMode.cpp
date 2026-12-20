@@ -49,8 +49,10 @@ namespace
 	constexpr float PhoneFogLift = 1.25f;
 	// 0.3.3: a little thicker (was 0.5 and 0.75), because the water now starts FogClear metres from the camera: about
 	// the same is seen far off (90% faded at 45 m, as before), but what is near keeps its own colours.
-	constexpr float ShallowFog = 0.58f;
-	constexpr float DeepFog = 0.85f;
+	// 0.3.4: a little clearer again (was 0.58 and 0.85): the far reef faded into a flat band. About 90% faded at 52 m
+	// rather than 45 m, so the reef's skyline (its new tall bommies) shows from the start and the lagoon.
+	constexpr float ShallowFog = 0.5f;
+	constexpr float DeepFog = 0.78f;
 	/**
 	 * 0.3.3: the strong blue cast. The water's fog started at the camera, so even coral and fish 3 to 5 m away were a
 	 * fifth water colour, and the light from the water all round (the sky light, seeing the deep-blue dome, and the
@@ -529,7 +531,8 @@ void AFishtankGameMode::SpawnWater()
 		// does (Unreal 5.1 and later; by name, with a warning in the log if this engine has no such setting).
 		SetFloatByName(F, TEXT("VolumetricFogStartDistance"), FogClear * 0.6f);
 		SetFloatByName(F, TEXT("VolumetricFogNearFadeInDistance"), FogClear);
-		F->SetVolumetricFogExtinctionScale(0.8f * Density);
+		// 0.3.4: 0.7 (was 0.8), with the thinner height fog above.
+		F->SetVolumetricFogExtinctionScale(0.7f * Density);
 		// The shafts reach further on a PC; a phone works out a shorter stretch of water.
 		F->SetVolumetricFogDistance(bNoShafts ? 3500.f : 8000.f);
 		F->SetVisibility(!IsOff(TEXT("fog")));

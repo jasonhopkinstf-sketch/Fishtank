@@ -506,7 +506,10 @@ float FSeaLayout::RidgeLift(float X, float Y, float* OutRockiness) const
 			const float Edge = R.Width * (0.8f + 0.2f * SeaNoise::Fbm(FVector3f(X / 900.f, Y / 900.f, 3.f), 3, 41));
 			const float K = 1.f - Smooth(0.f, Edge, D);
 			Lift = FMath::Max(Lift, R.Height * K);
-			Rocky = FMath::Max(Rocky, R.Rock * Smooth(0.15f, 0.6f, K));
+			// 0.3.4: rock to nearly the ridge's foot (was from 15% of its height, fully rock from 60%). The lower flanks
+			// were sand, and between the reef's rocks they showed as pale caustic-lit triangles (the "net-patterned fans
+			// at the foot of the far reef" in the 0.3.3 shots), so the reef seemed to stand on bare sand mounds.
+			Rocky = FMath::Max(Rocky, R.Rock * Smooth(0.02f, 0.28f, K));
 		}
 	}
 	if (OutRockiness)
