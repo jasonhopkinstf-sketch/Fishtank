@@ -279,12 +279,17 @@ namespace
 	 * 0.3.4: foam at the waterline and the boat's wake, just under the surface (Z = 0): a band round the hull, and
 	 * behind the stern two arms spreading back and a churned strip down the middle. The colour's red is how solid the
 	 * foam is (M_SeaFoam): most at the hull, fading out to nothing at the far edges and the wake's end.
+	 * 0.3.5: green marks the wake (1) from the ring round the hull (0), so M_SeaFoam can fade the wake out from afar and
+	 * when seen at a low angle. The wake is short (arms 3.5 m, was 9; the churn 2.5 m, was 4.5), fades out steadily
+	 * along its length, and each strip is soft at its sides (clear at both edges, most down its middle) instead of a
+	 * hard-edged ribbon, which from the start read as a long thin white streak off the stern.
 	 */
 	FSeaMesh FoamMesh()
 	{
 		FSeaMesh M;
 		const float Z = -2.f;
-		const FLinearColor Solid(0.85f, 0.85f, 0.85f), Thin(0.45f, 0.45f, 0.45f), Clear(0.f, 0.f, 0.f);
+		const FLinearColor Solid(0.85f, 0.f, 0.f), Clear(0.f, 0.f, 0.f);
+		const FLinearColor Thin(0.4f, 1.f, 0.f);
 		// The band: the hull's outline at the waterline, and the same pushed out about 35 cm.
 		const TArray<FVector3f> Ring = Outline(0.f, 1.f);
 		const int32 Base = M.Num();
@@ -299,34 +304,39 @@ namespace
 			const int32 j = (i + 1) % Ring.Num();
 			M.Quad(Base + i * 2, Base + j * 2, Base + j * 2 + 1, Base + i * 2 + 1);
 		}
-		// A strip from From going back along Dir, Len long, Width0 to Width1 wide, Steps long, fading out along it.
+		// A strip from From going back along Dir, Len long, Width0 to Width1 wide, in Steps, fading out along it and to
+		// nothing at both sides (three points across: an edge, the middle, the other edge).
 		auto Strip = [&M, Z](const FVector2f& From, const FVector2f& Dir, float Len, float Width0, float Width1, const FLinearColor& Start)
 		{
 			const int32 Steps = 6;
 			const FVector2f D = Dir.GetSafeNormal();
 			const FVector2f Side(-D.Y, D.X);
+			const FLinearColor Edge(0.f, Start.G, 0.f);
 			const int32 First = M.Num();
 			for (int32 k = 0; k <= Steps; ++k)
 			{
 				const float t = static_cast<float>(k) / Steps;
 				const FVector2f C = From + D * (Len * t);
 				const float W = FMath::Lerp(Width0, Width1, t) * 0.5f;
-				const FLinearColor Col = FMath::Lerp(Start, FLinearColor(0.f, 0.f, 0.f), t * t);
-				M.Add(FVector3f(C.X - Side.X * W, C.Y - Side.Y * W, Z), FVector2f::ZeroVector, Col);
-				M.Add(FVector3f(C.X + Side.X * W, C.Y + Side.Y * W, Z), FVector2f::ZeroVector, Col);
+				const FLinearColor Col(Start.R * (1.f - t) * (1.f - 0.5f * t), Start.G, 0.f);
+				M.Add(FVector3f(C.X - Side.X * W, C.Y - Side.Y * W, Z), FVector2f::ZeroVector, Edge);
+				M.Add(FVector3f(C.X, C.Y, Z), FVector2f::ZeroVector, Col);
+				M.Add(FVector3f(C.X + Side.X * W, C.Y + Side.Y * W, Z), FVector2f::ZeroVector, Edge);
 			}
 			for (int32 k = 0; k < Steps; ++k)
 			{
-				M.Quad(First + k * 2, First + k * 2 + 1, First + k * 2 + 3, First + k * 2 + 2);
+				const int32 A = First + k * 3, B = A + 3;
+				M.Quad(A, A + 1, B + 1, B);
+				M.Quad(A + 1, A + 2, B + 2, B + 1);
 			}
 		};
-		// The wake: from each stern quarter, spreading back about 15 degrees out, and the churn down the middle.
+		// The wake: from each stern quarter, spreading back about 10 degrees out, and the churn down the middle.
 		const float Stern = DeckX[0];
 		for (const float S : { 1.f, -1.f })
 		{
-			Strip(FVector2f(Stern + 20.f, S * DeckW[0] * 0.85f), FVector2f(-1.f, S * 0.27f), 900.f, 30.f, 140.f, Thin);
+			Strip(FVector2f(Stern + 20.f, S * DeckW[0] * 0.85f), FVector2f(-1.f, S * 0.18f), 350.f, 40.f, 110.f, Thin);
 		}
-		Strip(FVector2f(Stern + 10.f, 0.f), FVector2f(-1.f, 0.f), 450.f, 150.f, 260.f, Thin);
+		Strip(FVector2f(Stern + 10.f, 0.f), FVector2f(-1.f, 0.f), 250.f, 160.f, 220.f, Thin);
 		M.ComputeNormals();
 		return M;
 	}
