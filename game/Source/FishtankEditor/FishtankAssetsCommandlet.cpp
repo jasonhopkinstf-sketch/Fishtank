@@ -398,7 +398,9 @@ sky += float3(0.8, 0.95, 1.0) * (threads * 2.6 + sparkle * 1.8) * detail;
 // The sun shining through, at its angle under water (bent from 62 to 69 degrees up): a white-hot core, a warm halo and
 // a wide glow, so it shows from most upward views (0.3.0's glow was only a few degrees wide), and rays fanning out
 // from it that turn slowly with the swell.
-float3 toSun = float3(-0.121, -0.332, 0.935);
+// 0.3.4: drawn a little higher (74 degrees up, was 69), so a steep look up past the zenith catches its halo at the
+// picture's edge; the light shafts in the water still come at the true angle, a few degrees off, which doesn't show.
+float3 toSun = float3(-0.094, -0.259, 0.961);
 float sunAt = saturate(dot(v, toSun));
 float core = pow(sunAt, 600.0);
 float halo = pow(sunAt, 60.0);
@@ -407,7 +409,12 @@ float3 ax = normalize(cross(toSun, float3(0.0, 0.0, 1.0)));
 float3 ay = cross(toSun, ax);
 float ang = atan2(dot(v, ay), dot(v, ax));
 float rays = pow(0.5 + 0.5 * sin(ang * 17.0 + swell * 5.0 + Time * 0.15), 3.0) * (0.6 + 0.4 * sin(ang * 5.0 - Time * 0.1));
-sky += float3(1.0, 0.95, 0.82) * (core * 40.0 + halo * 5.0 + wide * 1.4 + rays * wide * 1.6);
+// 0.3.4: the sun showed only when the view took it in (looking up and to the south). Now its glow and rays reach right
+// across the window: a broad warm glow brighter towards the sun's side, and rays fanning out from it over the whole
+// window, so a look straight up (-FTCam=0,-60,-2,90,70, with the sun just out of the picture) still shows where it is.
+float broad = pow(sunAt, 2.2);
+float fanRays = pow(0.5 + 0.5 * sin(ang * 11.0 + swell * 3.0 + Time * 0.12), 4.0) * (0.55 + 0.45 * sin(ang * 3.0 - Time * 0.07));
+sky += float3(1.0, 0.95, 0.82) * (core * 40.0 + halo * 6.0 + wide * 1.8 + rays * wide * 2.0 + broad * (0.45 + fanRays * 1.1) * detail);
 // Outside the window, the surface is a mirror of the water, still moving. 0.3.4: brighter and silvery near the window's
 // edge (where it turns from window to mirror, real water shines brightest), with the swell showing in it, so from below
 // the surface reads as a ceiling right out to the distance (and the boat sits on it) rather than fading into the water.
