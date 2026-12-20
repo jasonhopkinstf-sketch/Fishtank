@@ -156,15 +156,25 @@ float nz[2];
 	nz[o] = v;
 }
 float t = saturate(0.7 * nz[0] + 0.3 * nz[1]);
-float3 c = lerp(float3(0.13, 0.12, 0.11), float3(0.33, 0.3, 0.26), t);
-float up = saturate(Nrm.z);
-float patch = saturate((0.5 + 0.5 * sin(p.x * 0.9 + cos(p.y * 1.1) * 2.0) * sin(p.y * 0.7 + p.z * 0.5)) * 1.6 - 0.3);
-float shallow = saturate((p.z + 22.0) / 14.0);
-float3 coralline = float3(0.6, 0.25, 0.42);
-float3 turf = float3(0.2, 0.3, 0.1);
-float3 grow = lerp(coralline, turf, shallow * 0.7);
-c = lerp(c, grow, up * up * patch * 0.85);
-Rough = 0.82 - 0.12 * up;
+// 0.3.0: the reef's rock is mostly covered in growth, as on a healthy reef, so it no longer reads as bare grey-green
+// stone. Warm stone shows only in the gaps.
+float3 c = lerp(float3(0.2, 0.15, 0.14), float3(0.42, 0.34, 0.3), t);
+float up = saturate(Nrm.z * 0.5 + 0.5);
+float depth = max(-p.z, 0.0);
+float shallow = saturate((30.0 - depth) / 20.0);
+// Coralline crust, pink to purple (bluer purple deeper down), over most of the faces that look up or out.
+float crustMask = smoothstep(0.45, 0.7, nz[1] * 0.6 + nz[0] * 0.4 + up * 0.35);
+float3 crust = lerp(float3(0.95, 0.35, 0.6), float3(0.62, 0.3, 0.88), smoothstep(0.35, 0.65, nz[0]));
+crust = lerp(lerp(crust, float3(0.5, 0.3, 0.9), 0.4), crust, shallow);
+// Lime turf on the tops in the shallows, orange to lemon encrusting sponge in patches on the sides.
+float turfMask = smoothstep(0.55, 0.75, nz[1]) * shallow * saturate(Nrm.z);
+float3 turf = float3(0.45, 0.7, 0.2);
+float spongeMask = smoothstep(0.66, 0.8, nz[0]) * (1.0 - 0.5 * up);
+float3 sponge = lerp(float3(1.0, 0.5, 0.12), float3(1.0, 0.85, 0.2), saturate(nz[1] * 1.5 - 0.25));
+c = lerp(c, crust, crustMask * 0.9);
+c = lerp(c, turf, turfMask * 0.8);
+c = lerp(c, sponge, spongeMask * 0.85);
+Rough = 0.85 - 0.2 * crustMask;
 return c;
 )");
 
@@ -200,10 +210,13 @@ float phase = p.y * 7.0 + sin(p.x * 1.3) * 2.0 + nz[0] * 3.0;
 float fade = saturate((45.0 - length(Rel) / 100.0) / 25.0);
 float ripple = sin(phase) * fade;
 // Damp sand is mid-bright, not white: the old 0.5 to 0.68 washed out under the sun and the caustics.
-float3 sand = lerp(float3(0.34, 0.3, 0.22), float3(0.58, 0.53, 0.4), saturate(0.5 + ripple * 0.3 + (n - 0.5) * 0.4 + (nz[1] - 0.5) * 0.2));
+// 0.3.0: a little warmer and paler, for the bright shallows of the art spec.
+float3 sand = lerp(float3(0.37, 0.33, 0.24), float3(0.62, 0.57, 0.43), saturate(0.5 + ripple * 0.3 + (n - 0.5) * 0.4 + (nz[1] - 0.5) * 0.2));
 // A gentle ramp: a steep one showed the noise's turned grid as a diamond checker up close (0.2.2 tests).
-float3 rock = lerp(float3(0.13, 0.12, 0.11), float3(0.32, 0.29, 0.25), smoothstep(0.05, 0.95, n));
-rock = lerp(rock, float3(0.5, 0.26, 0.4), saturate(Nrm.z) * 0.3 * smoothstep(0.3, 0.8, nz[1]));
+// 0.3.0: warmer stone, mostly crusted in pink to purple coralline growth, as on the reef's rocks.
+float3 rock = lerp(float3(0.2, 0.15, 0.14), float3(0.4, 0.32, 0.28), smoothstep(0.05, 0.95, n));
+float3 crust = lerp(float3(0.92, 0.36, 0.6), float3(0.58, 0.3, 0.85), smoothstep(0.35, 0.65, nz[0]));
+rock = lerp(rock, crust, 0.75 * smoothstep(0.4, 0.75, nz[1] + 0.2 * saturate(Nrm.z)));
 // Noise along the edge where sand meets rock, so it isn't a straight hard line.
 float s = smoothstep(0.2, 0.8, Sand.r + (n - 0.5) * 0.3);
 Rough = lerp(0.8, 0.95, s);
@@ -219,8 +232,11 @@ float grain = 0.5 + 0.5 * sin(p.x * 9.0 + sin(p.y * 3.0 + p.z * 2.0) * 1.5);
 float3 wood = lerp(float3(0.09, 0.07, 0.05), float3(0.2, 0.15, 0.1), grain);
 float up = saturate(Nrm.z);
 float patch = saturate(0.5 + 0.5 * sin(p.x * 1.3 + p.y * 0.7) * sin(p.z * 1.9 - p.x * 0.4));
-wood = lerp(wood, float3(0.26, 0.32, 0.13), up * patch * 0.75);
-wood = lerp(wood, float3(0.5, 0.26, 0.4), (1.0 - up) * patch * 0.25);
+// 0.3.0: brighter growth: lime turf on top, pink coralline and orange sponge on the sides.
+wood = lerp(wood, float3(0.4, 0.58, 0.18), up * patch * 0.75);
+wood = lerp(wood, float3(0.88, 0.36, 0.6), (1.0 - up) * patch * 0.45);
+float blot = smoothstep(0.75, 0.9, 0.5 + 0.5 * sin(p.x * 3.1 + p.z * 2.3) * sin(p.y * 2.7 - p.x * 1.3));
+wood = lerp(wood, float3(1.0, 0.55, 0.15), blot * (1.0 - up) * 0.7);
 Rough = 0.9;
 return wood;
 )");
@@ -230,6 +246,19 @@ float h = UV.y;
 float ph = UV.x * 6.2832;
 float3 o = float3(sin(Time * 0.6 + ph + Pos.x / 400.0), 0.6 * cos(Time * 0.45 + ph + Pos.y / 500.0), 0.0);
 return o * h * h * 60.0;
+)");
+
+	// 0.3.0: coral, sponges and anemones are painted richer and brighter than their vertex colours, and deeper
+	// down their brighter parts glow a little, as real coral fluoresces green, orange and red against the blue.
+	// Outputs: base colour, and Glow.
+	const TCHAR* LifeColourCode = TEXT(R"(
+float3 c = Col.rgb;
+float grey = dot(c, float3(0.3, 0.59, 0.11));
+c = saturate(lerp(grey.xxx, c, 1.35) * 1.12);
+float depth = max(-Pos.z / 100.0, 0.0);
+float bright = saturate((max(c.r, max(c.g, c.b)) - 0.5) * 2.0);
+Glow = c * bright * (0.04 + 0.3 * smoothstep(8.0, 30.0, depth));
+return c;
 )");
 
 	const TCHAR* LifeSwayCode = TEXT(R"(
@@ -474,6 +503,23 @@ return float3(0.0, wave + flutter, 0.0);
 		return M;
 	}
 
+	/** Coral and the like: painted from vertex colour by LifeColourCode (richer, with a glow), swaying by SwayCode. */
+	UMaterial* LifeMaterial(const FString& Name, const TCHAR* SwayCode, float Roughness)
+	{
+		UMaterial* M = FreshMaterial(Name);
+		M->TwoSided = true;
+		UMaterialExpressionCustom* Paint = Custom(M, LifeColourCode, CMOT_Float3,
+			{ FPin(TEXT("Col"), Node<UMaterialExpressionVertexColor>(M, -900, -200)), FPin(TEXT("Pos"), WorldPos(M, false)) },
+			{ TPair<FString, ECustomMaterialOutputType>(TEXT("Glow"), CMOT_Float3) }, -200);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Paint, TEXT(""), MP_BaseColor);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Paint, TEXT("Glow"), MP_EmissiveColor);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Const(M, Roughness, 0), TEXT(""), MP_Roughness);
+		UMaterialExpressionCustom* Sway = Custom(M, SwayCode, CMOT_Float3,
+			{ FPin(TEXT("Time"), Node<UMaterialExpressionTime>(M, -900, 300)), FPin(TEXT("UV"), Node<UMaterialExpressionTextureCoordinate>(M, -900, 400)), FPin(TEXT("Pos"), WorldPos(M, true)) }, {}, 300);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Sway, TEXT(""), MP_WorldPositionOffset);
+		return M;
+	}
+
 	TMap<ESeaSurface, UMaterial*> BuildMaterials()
 	{
 		TMap<ESeaSurface, UMaterial*> Out;
@@ -498,7 +544,7 @@ return float3(0.0, wave + flutter, 0.0);
 			Out.Add(ESeaSurface::Kelp, M);
 		}
 		{
-			UMaterial* M = PaintedMaterial(TEXT("M_SeaLife"), LifeSwayCode, 0.6f);
+			UMaterial* M = LifeMaterial(TEXT("M_SeaLife"), LifeSwayCode, 0.55f);
 			Finish(M);
 			Out.Add(ESeaSurface::Life, M);
 		}
