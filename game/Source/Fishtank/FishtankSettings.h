@@ -47,7 +47,7 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Player")
 	bool bInvertMouseY = false;
 
-	/** How thick the water looks: 1 is about 25 to 30 metres of visibility near the surface. */
+	/** How thick the water looks: 1 is about 45 to 50 metres of visibility near the surface (0.3.0; was 25 to 30). */
 	UPROPERTY(Config, EditAnywhere, Category = "Look")
 	float WaterDensity = 1.f;
 };

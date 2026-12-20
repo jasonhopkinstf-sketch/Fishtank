@@ -247,35 +247,58 @@ float ray = sin(t * 0.5 - u * 1.5) * u * u * Amp;
 return float3(0.0, fish * (1.0 - isRay), ray * isRay);
 )");
 
+	// 0.3.0: a brighter, bluer surface seen from below, with a glint where the sun shines through.
 	const TCHAR* SurfaceCode = TEXT(R"(
 float2 p = Pos.xy / 100.0;
 float w = sin(p.x * 0.7 + Time * 0.8) * sin(p.y * 0.9 - Time * 0.6) + 0.5 * sin(p.x * 2.3 - p.y * 1.7 + Time * 1.4);
 float b = 0.5 + 0.25 * w;
-return float3(0.3, 0.7, 0.8) * (1.5 + 2.0 * b);
+float glint = pow(saturate(0.5 + 0.5 * sin(p.x * 3.7 + Time * 1.9) * sin(p.y * 4.1 - Time * 1.6)), 8.0);
+return float3(0.35, 0.74, 1.0) * (1.6 + 2.2 * b) + float3(1.0, 0.98, 0.9) * glint * 2.0;
 )");
 
+	// The sun's light function: moving caustics on the sand and reef, and broad bands of brighter light. 0.3.0: each
+	// point is traced back up to the surface along the sun (pitch -62, yaw 70 in FishtankGameMode::SpawnWater), so in
+	// the volumetric fog the pattern runs along the light and draws slanting shafts, and on the bottom it is the
+	// caustic net. A light function is stored at 0 to 1, so the bright lines reach 1 and the light between them is
+	// dimmer (the sun is brighter to make up for it), which gives the caustics more contrast than 0.2.x's.
 	const TCHAR* CausticsCode = TEXT(R"(
 float3 p = Pos / 100.0;
 float t = Time;
-float2 q = p.xy * 0.9;
+float2 s = p.xy + p.z * float2(0.182, 0.5);
+float depth = max(-p.z, 0.0);
+// Two caustic nets of different sizes drifting different ways.
+float2 q = s * 0.9;
 float c1 = sin(q.x * 3.1 + sin(q.y * 2.3 + t * 0.9) * 1.7 + t * 0.6);
 float c2 = sin(q.y * 3.7 + sin(q.x * 2.9 - t * 0.7) * 1.9 - t * 0.5);
 float c3 = sin((q.x + q.y) * 2.6 + sin(q.x * 1.7 + t) * 1.3 + t * 0.8);
-float c = 1.0 - abs(c1 + c2 + c3) / 3.0;
-c = pow(saturate(c), 6.0);
-float depth = max(-p.z, 0.0);
-float fade = exp(-depth / 24.0);
-float caus = c * 1.6 * saturate(1.0 - depth / 35.0);
-return (0.55 + caus) * fade;
+float ca = pow(saturate(1.0 - abs(c1 + c2 + c3) / 3.0), 6.0);
+float2 r = s * 1.7 + float2(4.3, 1.7);
+float d1 = sin(r.x * 2.7 - sin(r.y * 3.1 - t * 1.1) * 1.5 - t * 0.7);
+float d2 = sin(r.y * 3.3 + sin(r.x * 2.2 + t * 0.8) * 1.6 + t * 0.6);
+float d3 = sin((r.x - r.y) * 2.4 + sin(r.y * 1.9 - t) * 1.2 - t * 0.9);
+float cb = pow(saturate(1.0 - abs(d1 + d2 + d3) / 3.0), 7.0);
+// Sharp in the shallows, softer and weaker deeper down, gone below about 45 m.
+float caus = saturate((ca * 1.7 + cb * 1.1) * saturate(1.0 - depth / 45.0) * lerp(1.0, 0.55, saturate(depth / 30.0)));
+// Broad, slow bands of light from the swell overhead, several metres across: the shafts in the water.
+float2 sw = s * 0.16;
+float band = sin(sw.x * 2.3 + sin(sw.y * 1.3 + t * 0.15) * 2.0 + t * 0.11) * sin(sw.y * 1.9 - sin(sw.x * 1.1 - t * 0.12) * 2.0 - t * 0.09);
+float shafts = 0.8 + 0.35 * smoothstep(-0.1, 0.8, band);
+// Light from above fades with depth, more gently than in real water (art spec).
+float fade = exp(-depth / 38.0);
+return (0.38 + 0.62 * caus) * shafts * fade;
 )");
 
+	// The water all round, that the sky light sees. 0.3.0: deep blue rather than teal, with the bright window of sky
+	// overhead and the sun's glow in it (the direction towards the sun set in FishtankGameMode::SpawnWater).
 	const TCHAR* DomeCode = TEXT(R"(
 float3 d = normalize(Pos);
 float up = d.z;
-float3 deep = float3(0.004, 0.025, 0.035);
-float3 shallow = float3(0.12, 0.45, 0.55);
+float3 deep = float3(0.002, 0.018, 0.06);
+float3 shallow = float3(0.07, 0.36, 0.78);
 float3 c = lerp(deep, shallow, saturate(up * 0.8 + 0.35));
-c += float3(0.6, 0.9, 1.0) * pow(saturate(up), 12.0) * 3.0;
+c += float3(0.6, 0.9, 1.0) * pow(saturate(up), 10.0) * 3.0;
+float3 toSun = float3(-0.161, -0.441, 0.883);
+c += float3(1.0, 0.95, 0.85) * pow(saturate(dot(d, toSun)), 40.0) * 4.0;
 return c;
 )");
 
