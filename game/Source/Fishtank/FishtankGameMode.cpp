@@ -46,7 +46,9 @@ namespace
 	const FLinearColor DeepWater(0.01f, 0.07f, 0.2f);
 	// 0.3.1: a phone draws no volumetric fog (see SpawnWater), so it has none of the sun's light scattered in the
 	// water: its fog is this much brighter to make up for it.
-	constexpr float PhoneFogLift = 1.25f;
+	// 0.3.5: 1.12 (was 1.25). In the 0.3.4 phone shot the coral near you was paler and hazier than on a PC: the
+	// brighter fog colour washed over everything past the first few metres.
+	constexpr float PhoneFogLift = 1.12f;
 	// 0.3.3: a little thicker (was 0.5 and 0.75), because the water now starts FogClear metres from the camera: about
 	// the same is seen far off (90% faded at 45 m, as before), but what is near keeps its own colours.
 	// 0.3.4: a little clearer again (was 0.58 and 0.85): the far reef faded into a flat band. About 90% faded at 52 m
@@ -297,8 +299,9 @@ void AFishtankGameMode::StartPlay()
 		// coarser grid is kept for tests that turn it on. 0.3.4: a little coarser at level 2 too.
 		{ TEXT("r.VolumetricFog.GridPixelSize"), bTop ? TEXT("12") : TEXT("16") },
 		{ TEXT("r.VolumetricFog.GridSizeZ"), bTop ? TEXT("96") : TEXT("64") },
-		// 0.3.4 (see above).
-		{ TEXT("r.Shadow.Virtual.ResolutionLodBiasDirectional"), bTop ? TEXT("-0.5") : (QualityLevel == 1 ? TEXT("0.5") : TEXT("1.0")) },
+		// 0.3.4 (see above). 0.3.5: level 0 at 0.75 (was 1.0): in the 0.3.4 phone shot the nearest rock's shadow was
+		// blotchy, coarse shadow pages read through only 2 soft-shadow rays. A quarter step finer, a small cost.
+		{ TEXT("r.Shadow.Virtual.ResolutionLodBiasDirectional"), bTop ? TEXT("-0.5") : (QualityLevel == 1 ? TEXT("0.5") : TEXT("0.75")) },
 		{ TEXT("r.Shadow.Virtual.SMRT.RayCountDirectional"), bTop ? TEXT("4") : Two },
 		{ TEXT("r.Shadow.Virtual.SMRT.SamplesPerRayDirectional"), Two },
 		{ TEXT("r.Lumen.Reflections.Allow"), TEXT("0") },
