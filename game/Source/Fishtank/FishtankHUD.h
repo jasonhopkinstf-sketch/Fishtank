@@ -7,6 +7,9 @@
 class FSeaLayout;
 class UTexture2D;
 
+/** 0.3.0: the kinds of marker on the maps. Each has its own colour and shape. */
+enum class EMapMark : uint8 { School, Octopus, Shark, Boat, Target };
+
 /**
  * What is drawn over the sea (0.2.0): the controls in the bottom-left corner (H hides them), a map of the cove in
  * the top-right with you on it (M makes it big), and how deep you are. Nothing is drawn while a screenshot is taken.
@@ -26,6 +29,10 @@ private:
 	void MakeMapPicture(const FSeaLayout& Layout);
 	void DrawMap(const FSeaLayout& Layout, float X, float Y, float Size, bool bLabels);
 	void DrawControls(float Scale);
+	/** 0.3.0: one marker, R across (half its size), centred on At (screen). */
+	void DrawMarker(EMapMark Kind, const FVector2D& At, float R);
+	/** 0.3.0: what each marker means, in the big map's bottom-left corner. */
+	void DrawLegend(float X, float Y, float Size, float TextScale);
 
 	UPROPERTY(Transient)
 	TObjectPtr<UTexture2D> MapPicture;

@@ -39,6 +39,16 @@ AFishtankGameMode::AFishtankGameMode()
 	PrimaryActorTick.bCanEverTick = true;
 }
 
+ASeaLife* AFishtankGameMode::GetLife() const
+{
+	return Life;
+}
+
+ASeaCrawlers* AFishtankGameMode::GetCrawlers() const
+{
+	return Crawlers;
+}
+
 void AFishtankGameMode::InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage)
 {
 	Super::InitGame(MapName, Options, ErrorMessage);

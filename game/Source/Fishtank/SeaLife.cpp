@@ -119,6 +119,44 @@ int32 ASeaLife::CountFish() const
 	return N;
 }
 
+void ASeaLife::GetMapSpots(TArray<FVector>& OutSchools, TArray<FVector>& OutSharks) const
+{
+	OutSchools.Reset();
+	OutSharks.Reset();
+	for (const FSwarm& S : Swarms)
+	{
+		const bool bShark = IsShark(S.Species);
+		FVector Sum = FVector::ZeroVector;
+		int32 Here = 0;
+		for (const FFish& F : S.Fish)
+		{
+			if (F.Gone > 0.f)
+			{
+				continue; // eaten, and not back yet
+			}
+			if (bShark)
+			{
+				OutSharks.Add(F.P);
+			}
+			else
+			{
+				Sum += F.P;
+				++Here;
+			}
+		}
+		if (Here > 0)
+		{
+			OutSchools.Add(Sum / Here);
+		}
+	}
+}
+
+bool ASeaLife::IsShark(const FSeaSpecies& Species)
+{
+	// FString::Contains ignores case unless told otherwise, so "Reef shark" and "reef_shark" both count.
+	return Species.Id.Contains(TEXT("shark")) || Species.Name.Contains(TEXT("shark"));
+}
+
 void ASeaLife::Tick(float Dt)
 {
 	Super::Tick(Dt);

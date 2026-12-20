@@ -24,6 +24,8 @@ public:
 	/** Life may be null (fish switched off): then nothing is caught nearby and no big hunters pass. */
 	void Build(const FSeaLayout& Layout, ASeaLife* Life);
 	int32 CountCrawlers() const;
+	/** 0.3.0, for the map: where each octopus is this frame. */
+	const TArray<FVector>& GetOctopusSpots() const { return OctopusSpots; }
 	virtual void Tick(float DeltaSeconds) override;
 
 private:

@@ -26,6 +26,13 @@ public:
 	const TArray<FVector>& GetBigHunterSpots() const { return BigHunterSpots; }
 	/** Where a fish was caught in the last 20 seconds (W: the game time it happened). */
 	const TArray<FVector4>& GetRecentCatches() const { return RecentCatches; }
+	/**
+	 * 0.3.0, for the map: the middle of each school (one spot per group in the layout, from the fish that are there
+	 * now) and where each shark is. Sharks get their own markers, so their groups have no school spot.
+	 */
+	void GetMapSpots(TArray<FVector>& OutSchools, TArray<FVector>& OutSharks) const;
+	/** The layout has no "shark" flag: a species is a shark when its id or name says so (reef_shark, ranger_shark). */
+	static bool IsShark(const FSeaSpecies& Species);
 	virtual void Tick(float DeltaSeconds) override;
 
 private:

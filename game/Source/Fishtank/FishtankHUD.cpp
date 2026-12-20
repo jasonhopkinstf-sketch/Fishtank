@@ -10,6 +10,8 @@
 #include "GameFramework/PlayerController.h"
 #include "InputCoreTypes.h"
 #include "SeaLayout.h"
+#include "SeaLife.h"
+#include "SeaCrawlers.h"
 #include "FishtankSettings.h"
 
 namespace
@@ -17,10 +19,22 @@ namespace
 	const FLinearColor Panel(0.f, 0.02f, 0.04f, 0.55f);
 	const FLinearColor Ink(0.9f, 0.97f, 1.f, 1.f);
 	const FLinearColor Soft(0.65f, 0.8f, 0.85f, 1.f);
+	// 0.3.0: the map's markers. A dark edge goes under each so it shows on pale sand as well as deep water.
+	const FLinearColor MarkEdge(0.f, 0.f, 0.f, 0.7f);
+	const FLinearColor SchoolColour(1.f, 0.85f, 0.15f, 1.f);
+	const FLinearColor OctopusColour(0.95f, 0.4f, 0.9f, 1.f);
+	const FLinearColor SharkColour(0.95f, 0.97f, 1.f, 1.f);
+	const FLinearColor BoatColour(0.35f, 0.95f, 1.f, 1.f);
+	const FLinearColor TargetColour(0.35f, 1.f, 0.45f, 1.f);
+
+	const AFishtankGameMode* ModeOf(const UWorld* World)
+	{
+		return World ? World->GetAuthGameMode<AFishtankGameMode>() : nullptr;
+	}
 
 	const FSeaLayout* LayoutOf(const UWorld* World)
 	{
-		const AFishtankGameMode* Mode = World ? World->GetAuthGameMode<AFishtankGameMode>() : nullptr;
+		const AFishtankGameMode* Mode = ModeOf(World);
 		return Mode ? Mode->GetLayout() : nullptr;
 	}
 
@@ -212,6 +226,41 @@ void AFishtankHUD::DrawMap(const FSeaLayout& Layout, float X, float Y, float Siz
 		DrawText(TEXT("Open sea"), Ink, X + Size * 0.5f - 35.f * TextScale, Y + 6.f * TextScale, Font, TextScale);
 	}
 
+	// 0.3.0: what lives where, as it moves: the middle of each school of fish, each shark and each octopus.
+	const float Mark = FMath::Max(Size * (bLabels ? 0.01f : 0.016f), 3.f);
+	auto MarkAt = [&](EMapMark Kind, const FVector& W)
+	{
+		if (MapArea.IsInside(FVector2D(W.X, W.Y)))
+		{
+			DrawMarker(Kind, ToScreen(FVector2D(W.X, W.Y)), Mark);
+		}
+	};
+	const AFishtankGameMode* Mode = ModeOf(GetWorld());
+	if (const ASeaLife* Life = Mode ? Mode->GetLife() : nullptr)
+	{
+		TArray<FVector> Schools, Sharks;
+		Life->GetMapSpots(Schools, Sharks);
+		for (const FVector& W : Schools)
+		{
+			MarkAt(EMapMark::School, W);
+		}
+		for (const FVector& W : Sharks)
+		{
+			MarkAt(EMapMark::Shark, W);
+		}
+	}
+	if (const ASeaCrawlers* Crawlers = Mode ? Mode->GetCrawlers() : nullptr)
+	{
+		for (const FVector& W : Crawlers->GetOctopusSpots())
+		{
+			MarkAt(EMapMark::Octopus, W);
+		}
+	}
+	if (bLabels)
+	{
+		DrawLegend(X, Y, Size, TextScale);
+	}
+
 	// You: an arrow pointing the way you face.
 	const APawn* Me = PlayerOwner ? PlayerOwner->GetPawn() : nullptr;
 	if (Me && PlayerOwner)
@@ -272,5 +321,95 @@ void AFishtankHUD::DrawControls(float Scale)
 	for (int32 i = 0; i < Count; ++i)
 	{
 		DrawText(Lines[i], i == 0 ? Ink : Soft, X, Y + i * Line, Font, Scale);
+	}
+}
+
+void AFishtankHUD::DrawMarker(EMapMark Kind, const FVector2D& At, float R)
+{
+	const float T = FMath::Max(R * 0.4f, 1.5f); // line thickness
+	// A ring of short lines (the canvas has no circles), for the octopus and the travel target.
+	auto Ring = [this, &At](float Radius, const FLinearColor& Colour, float Thick)
+	{
+		constexpr int32 Sides = 12;
+		for (int32 k = 0; k < Sides; ++k)
+		{
+			const float A0 = 2.f * PI * k / Sides, A1 = 2.f * PI * (k + 1) / Sides;
+			DrawLine(At.X + FMath::Cos(A0) * Radius, At.Y + FMath::Sin(A0) * Radius, At.X + FMath::Cos(A1) * Radius, At.Y + FMath::Sin(A1) * Radius, Colour, Thick);
+		}
+	};
+	switch (Kind)
+	{
+	case EMapMark::School:
+		// A filled yellow square.
+		DrawRect(MarkEdge, At.X - R - 1.f, At.Y - R - 1.f, 2.f * R + 2.f, 2.f * R + 2.f);
+		DrawRect(SchoolColour, At.X - R, At.Y - R, 2.f * R, 2.f * R);
+		break;
+	case EMapMark::Octopus:
+		// A pink ring with a dot in the middle.
+		Ring(R * 1.1f, MarkEdge, T + 2.f);
+		Ring(R * 1.1f, OctopusColour, T);
+		DrawRect(OctopusColour, At.X - R * 0.3f, At.Y - R * 0.3f, R * 0.6f, R * 0.6f);
+		break;
+	case EMapMark::Shark:
+	{
+		// A white triangle, point up, like a fin.
+		const FVector2D Tip(At.X, At.Y - R * 1.4f), L(At.X - R * 1.2f, At.Y + R), Rt(At.X + R * 1.2f, At.Y + R);
+		for (int32 Pass = 0; Pass < 2; ++Pass)
+		{
+			const FLinearColor& C = Pass == 0 ? MarkEdge : SharkColour;
+			const float Th = Pass == 0 ? T + 2.f : T;
+			DrawLine(Tip.X, Tip.Y, L.X, L.Y, C, Th);
+			DrawLine(L.X, L.Y, Rt.X, Rt.Y, C, Th);
+			DrawLine(Rt.X, Rt.Y, Tip.X, Tip.Y, C, Th);
+		}
+		DrawRect(SharkColour, At.X - R * 0.35f, At.Y - R * 0.1f, R * 0.7f, R * 0.7f);
+		break;
+	}
+	case EMapMark::Boat:
+		// A pale blue bar, longer than it is wide.
+		DrawRect(MarkEdge, At.X - R * 1.6f - 1.f, At.Y - R * 0.7f - 1.f, R * 3.2f + 2.f, R * 1.4f + 2.f);
+		DrawRect(BoatColour, At.X - R * 1.6f, At.Y - R * 0.7f, R * 3.2f, R * 1.4f);
+		break;
+	case EMapMark::Target:
+		// A green ring with a cross through it.
+		Ring(R * 1.6f, MarkEdge, T + 2.f);
+		Ring(R * 1.6f, TargetColour, T);
+		DrawLine(At.X - R * 2.2f, At.Y, At.X + R * 2.2f, At.Y, TargetColour, T);
+		DrawLine(At.X, At.Y - R * 2.2f, At.X, At.Y + R * 2.2f, TargetColour, T);
+		break;
+	}
+}
+
+void AFishtankHUD::DrawLegend(float X, float Y, float Size, float TextScale)
+{
+	struct FRow
+	{
+		EMapMark Kind;
+		const TCHAR* Text;
+	};
+	static const FRow Rows[] = {
+		{ EMapMark::School, TEXT("School of fish") },
+		{ EMapMark::Shark, TEXT("Shark") },
+		{ EMapMark::Octopus, TEXT("Octopus") },
+	};
+	UFont* Font = GEngine->GetSmallFont();
+	const float Line = 22.f * TextScale;
+	const float R = FMath::Max(Size * 0.01f, 3.f);
+	float W = 0.f;
+	for (const FRow& Row : Rows)
+	{
+		float Tw = 0.f, Th = 0.f;
+		GetTextSize(Row.Text, Tw, Th, Font, TextScale);
+		W = FMath::Max(W, Tw);
+	}
+	const int32 Count = static_cast<int32>(UE_ARRAY_COUNT(Rows));
+	const float Left = X + 10.f * TextScale;
+	const float Top = Y + Size - 10.f * TextScale - Line * Count;
+	DrawRect(Panel, Left - 6.f * TextScale, Top - 6.f * TextScale, W + 40.f * TextScale, Line * Count + 8.f * TextScale);
+	for (int32 i = 0; i < Count; ++i)
+	{
+		const float Ry = Top + i * Line;
+		DrawMarker(Rows[i].Kind, FVector2D(Left + 10.f * TextScale, Ry + Line * 0.5f), R);
+		DrawText(Rows[i].Text, Ink, Left + 26.f * TextScale, Ry + 2.f * TextScale, Font, TextScale);
 	}
 }

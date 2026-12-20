@@ -32,6 +32,9 @@ public:
 	const FSeaLayout* GetLayout() const { return bLayoutOk ? &Layout : nullptr; }
 	/** True while the game is only taking a screenshot (nothing is drawn over the picture). */
 	bool IsTakingShot() const { return !ShotPath.IsEmpty() && !bShotHud; }
+	/** 0.3.0, for the map's markers: the fish and the bottom life (either may be null when switched off). */
+	ASeaLife* GetLife() const;
+	ASeaCrawlers* GetCrawlers() const;
 
 private:
 	void SpawnWater();
