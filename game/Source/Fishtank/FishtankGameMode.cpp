@@ -13,6 +13,7 @@
 #include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
 #include "FishPawn.h"
+#include "GlassBoat.h"
 #include "HeroFish.h"
 #include "FishtankHUD.h"
 #include "FishtankSettings.h"
@@ -49,6 +50,21 @@ AFishtankGameMode::AFishtankGameMode()
 	DefaultPawnClass = AFishPawn::StaticClass();
 	HUDClass = AFishtankHUD::StaticClass();
 	PrimaryActorTick.bCanEverTick = true;
+}
+
+ASeaLife* AFishtankGameMode::GetLife() const
+{
+	return Life;
+}
+
+ASeaCrawlers* AFishtankGameMode::GetCrawlers() const
+{
+	return Crawlers;
+}
+
+AGlassBoat* AFishtankGameMode::GetBoat() const
+{
+	return Boat;
 }
 
 void AFishtankGameMode::InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage)
@@ -94,6 +110,19 @@ void AFishtankGameMode::InitGame(const FString& MapName, const FString& Options,
 			}
 		}
 	}
+	FParse::Value(FCommandLine::Get(), TEXT("FTView="), StartView);
+	bStartBoat = FParse::Param(FCommandLine::Get(), TEXT("FTBoat"));
+	FString Go;
+	if (FParse::Value(FCommandLine::Get(), TEXT("FTMapGo="), Go, false))
+	{
+		TArray<FString> Parts;
+		Go.ParseIntoArray(Parts, TEXT(","));
+		if (Parts.Num() >= 2)
+		{
+			StartMapGo = FVector2D(FCString::Atof(*Parts[0]), FCString::Atof(*Parts[1])) * 100.0;
+			bStartMapGo = true;
+		}
+	}
 	FString Cam;
 	if (FParse::Value(FCommandLine::Get(), TEXT("FTCam="), Cam, false))
 	{
@@ -131,6 +160,12 @@ void AFishtankGameMode::StartPlay()
 		{
 			Crawlers = World->SpawnActor<ASeaCrawlers>();
 			Crawlers->Build(Layout, Life);
+		}
+		// 0.3.0: the glass-bottom boat at the surface (-FTOff=boat leaves it out).
+		if (!IsOff(TEXT("boat")))
+		{
+			Boat = World->SpawnActor<AGlassBoat>();
+			Boat->Build(Layout);
 		}
 	}
 	SpawnWater();
@@ -505,6 +540,7 @@ void AFishtankGameMode::Tick(float Dt)
 {
 	Super::Tick(Dt);
 	SetDepthLight();
+	ApplyStartSwitches();
 	if (ShotPath.IsEmpty())
 	{
 		return;
@@ -512,9 +548,12 @@ void AFishtankGameMode::Tick(float Dt)
 	// Screenshot and leave: let the sea settle and the exposure adapt first.
 	Clock += Dt;
 	APlayerController* PC = GetWorld()->GetFirstPlayerController();
-	if (bShotCam && PC && PC->GetPawn())
+	// 0.3.0: a test trip (-FTMapGo) only starts from the -FTCam spot, and aboard the boat the camera is the boat's,
+	// so neither is held there.
+	if (bShotCam && !bStartMapGo && PC && PC->GetPawn())
 	{
-		if (AFishPawn* Fish = Cast<AFishPawn>(PC->GetPawn()))
+		AFishPawn* Fish = Cast<AFishPawn>(PC->GetPawn());
+		if (Fish && !Fish->IsAboard())
 		{
 			Fish->HoldAt(ShotSpot, ShotView);
 		}
@@ -543,6 +582,42 @@ void AFishtankGameMode::Tick(float Dt)
 	{
 		ShotStage = 2;
 		FPlatformMisc::RequestExit(false, TEXT("Fishtank screenshot taken"));
+	}
+}
+
+void AFishtankGameMode::ApplyStartSwitches()
+{
+	if (bStartDone)
+	{
+		return;
+	}
+	APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	AFishPawn* Fish = PC ? Cast<AFishPawn>(PC->GetPawn()) : nullptr;
+	if (!Fish)
+	{
+		return; // not in yet: try again next frame
+	}
+	bStartDone = true;
+	if (StartView >= 0)
+	{
+		Fish->SetView(StartView);
+	}
+	if (bStartMapGo)
+	{
+		if (bShotCam)
+		{
+			Fish->HoldAt(ShotSpot, ShotView);
+			Fish->LetGo();
+		}
+		Fish->TravelTo(StartMapGo);
+	}
+	if (bStartBoat)
+	{
+		Fish->BoardBoat();
+		if (!Fish->IsAboard())
+		{
+			UE_LOG(LogFishtank, Warning, TEXT("-FTBoat: there is no boat to board (-FTOff=boat, or the layout didn't load)"));
+		}
 	}
 }
 
@@ -618,6 +693,8 @@ void AFishtankGameMode::WriteSettingsNote() const
 	}
 	Note += FString::Printf(TEXT("gpu=%s\n"), *FPlatformMisc::GetPrimaryGPUBrand());
 	Note += FString::Printf(TEXT("sun.angle=%.2f\n"), SunAngle);
+	Note += FString::Printf(TEXT("start.view=%d start.boat=%d start.mapgo=%s\n"), StartView, bStartBoat ? 1 : 0,
+		bStartMapGo ? *FString::Printf(TEXT("%.0f,%.0f"), StartMapGo.X / 100.0, StartMapGo.Y / 100.0) : TEXT("none"));
 	for (const TPair<FString, FString>& C : TestCvars)
 	{
 		Note += FString::Printf(TEXT("cvar %s=%s\n"), *C.Key, *C.Value);

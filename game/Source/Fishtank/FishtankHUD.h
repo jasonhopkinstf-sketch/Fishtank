@@ -7,6 +7,9 @@
 class FSeaLayout;
 class UTexture2D;
 
+/** 0.3.0: the kinds of marker on the maps. Each has its own colour and shape. */
+enum class EMapMark : uint8 { School, Octopus, Shark, Boat, Target };
+
 /**
  * What is drawn over the sea (0.2.0): the controls in the bottom-left corner (H hides them), a map of the cove in
  * the top-right with you on it (M makes it big), and how deep you are. Nothing is drawn while a screenshot is taken.
@@ -26,6 +29,14 @@ private:
 	void MakeMapPicture(const FSeaLayout& Layout);
 	void DrawMap(const FSeaLayout& Layout, float X, float Y, float Size, bool bLabels);
 	void DrawControls(float Scale);
+	/** 0.3.0: one marker, R across (half its size), centred on At (screen). */
+	void DrawMarker(EMapMark Kind, const FVector2D& At, float R);
+	/** 0.3.0: what each marker means, in the big map's bottom-left corner. */
+	void DrawLegend(float X, float Y, float Size, float TextScale);
+	/** 0.3.0: a spot picked on the big map: the fish swims there by itself. */
+	void PickSpot(const FVector2D& Screen);
+	/** 0.3.0: the boat's prompt (board, or leave and look around), in a box at the bottom middle. Returns the box. */
+	FBox2D DrawBoatPrompt(const FString& Text, float Scale);
 
 	UPROPERTY(Transient)
 	TObjectPtr<UTexture2D> MapPicture;
@@ -38,5 +49,15 @@ private:
 	FBox2D MapBox = FBox2D(ForceInit);
 	FBox2D HelpBox = FBox2D(ForceInit);
 	bool bTouchWasDown = false;
+	// 0.3.0: where the big map was drawn, for a click or tap on it; and whether the pointer is out for it (PC).
+	FBox2D BigMapBox = FBox2D(ForceInit);
+	bool bMapPointer = false;
+	// 0.3.0 camera views: the view last seen, how long its name has left on screen, and the phone's View tap box.
+	int32 ShownView = 0;
+	float ViewNameTime = 0.f;
+	FBox2D ViewBox = FBox2D(ForceInit);
+	// 0.3.0 glass-bottom boat: the phone's tap boxes for boarding and leaving.
+	FBox2D BoardBox = FBox2D(ForceInit);
+	FBox2D LeaveBox = FBox2D(ForceInit);
 	float SmoothDt = 1.f / 60.f;
 };

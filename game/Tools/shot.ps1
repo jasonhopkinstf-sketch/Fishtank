@@ -3,12 +3,15 @@
 # Positions are in metres as in sea.json (x across the bay, y out to sea, z up from the surface).
 # The game holds still, takes the picture after 8 seconds and closes itself.
 # -Hud (0.2.0) keeps the controls and map in the picture. -Off fog,sky (0.1.9) switches parts of the water's look off for a test shot; see Tools\colour-check.ps1.
-param([string]$Out = 'shots\cove.png', [string]$At = '0,-60,-3', [double]$Yaw = 90, [double]$Pitch = -5, [string]$Engine = '', [string]$Off = '', [switch]$Hud)
+# 0.3.0: -View 0..3 starts in that camera view (behind, close behind, side-on, slow orbit), -Boat starts aboard the
+# glass-bottom boat, and -MapGo "x,y" (metres) starts a trip there from -At, as if picked on the big map.
+param([string]$Out = 'shots\cove.png', [string]$At = '0,-60,-3', [double]$Yaw = 90, [double]$Pitch = -5, [string]$Engine = '', [string]$Off = '', [switch]$Hud,
+	[int]$View = -1, [switch]$Boat, [string]$MapGo = '')
 $game = Split-Path -Parent $PSScriptRoot
 Set-Location $game
 . (Join-Path $PSScriptRoot 'engine.ps1')
 if (-not $Engine) { $Engine = Find-FishtankEngine }
 $outPath = [System.IO.Path]::GetFullPath((Join-Path $game $Out))
 New-Item -ItemType Directory -Force -Path (Split-Path $outPath) | Out-Null
-& "$Engine\Engine\Binaries\Win64\UnrealEditor.exe" "$game\Fishtank.uproject" -game -windowed -ResX=1600 -ResY=900 -ForceRes "-FTShot=$outPath" "-FTCam=$At,$Yaw,$Pitch" $(if ($Off) { "-FTOff=$Off" }) $(if ($Hud) { '-FTHud' }) | Out-Null
+& "$Engine\Engine\Binaries\Win64\UnrealEditor.exe" "$game\Fishtank.uproject" -game -windowed -ResX=1600 -ResY=900 -ForceRes "-FTShot=$outPath" "-FTCam=$At,$Yaw,$Pitch" $(if ($Off) { "-FTOff=$Off" }) $(if ($Hud) { '-FTHud' }) $(if ($View -ge 0) { "-FTView=$View" }) $(if ($Boat) { '-FTBoat' }) $(if ($MapGo) { "-FTMapGo=$MapGo" }) | Out-Null
 if (Test-Path $outPath) { "saved $outPath" } else { 'No screenshot was saved; see game\Saved\Logs\Fishtank.log'; exit 1 }
