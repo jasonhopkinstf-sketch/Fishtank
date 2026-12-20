@@ -947,7 +947,11 @@ TArray<FSeaPiece> FSeaLayout::BuildPieces(bool bWithGeometry) const
 			else if (Type == TEXT("cave")) NewPiece(TEXT("Cave"), ESeaSurface::Rock, true);
 			else if (Type == TEXT("wreck") && At.Num() >= 2) NewPiece(TEXT("Wreck"), ESeaSurface::Wreck, true);
 			else if (Type == TEXT("kelp")) NewPiece(TEXT("Kelp"), ESeaSurface::Kelp, false);
-			else if (Type == TEXT("coral")) NewPiece(TEXT("Coral"), ESeaSurface::Life, false);
+			else if (Type == TEXT("coral"))
+			{
+				NewPiece(TEXT("Coral"), ESeaSurface::Life, false);
+				NewPiece(TEXT("CoralMore"), ESeaSurface::Life, false);
+			}
 			else if (Type == TEXT("kina")) NewPiece(TEXT("Kina"), ESeaSurface::Life, false);
 			else if (Type == TEXT("crustaceans")) NewPiece(TEXT("Crawlers"), ESeaSurface::Life, false);
 			continue;
@@ -1015,7 +1019,16 @@ TArray<FSeaPiece> FSeaLayout::BuildPieces(bool bWithGeometry) const
 				Colours.Add(FLinearColor(0.8f, 0.3f, 0.5f));
 			}
 			const bool bCrab = Bool(O, TEXT("crab"), false);
-			FSeaPiece& Piece = NewPiece(Type == TEXT("coral") ? TEXT("Coral") : (Type == TEXT("kina") ? TEXT("Kina") : TEXT("Crawlers")), ESeaSurface::Life, false);
+			// 0.3.0: coral comes in two pieces. One in every PhoneCoralKeep goes in Coral_NN and the rest in
+			// CoralMore_NN, which a phone leaves out (ASeaWorld::Build), so the phone draws a third of the coral.
+			const bool bCoral = Type == TEXT("coral");
+			const int32 MainIndex = Pieces.Num();
+			NewPiece(bCoral ? TEXT("Coral") : (Type == TEXT("kina") ? TEXT("Kina") : TEXT("Crawlers")), ESeaSurface::Life, false);
+			const int32 MoreIndex = bCoral ? Pieces.Num() : INDEX_NONE;
+			if (bCoral)
+			{
+				NewPiece(TEXT("CoralMore"), ESeaSurface::Life, false);
+			}
 			const TArray<FVector2D> Pts = Spots(Count);
 			for (int32 i = 0; i < Pts.Num(); ++i)
 			{
@@ -1058,7 +1071,8 @@ TArray<FSeaPiece> FSeaLayout::BuildPieces(bool bWithGeometry) const
 				// Sunk a little into the surface, more on a slope, so no edge of it hangs in the water.
 				const float Z = Here - S * (0.08f + 0.25f * (1.f - Up));
 				Thing.Transform(FTransform3f(FRotator3f(0.f, 360.f * SeaNoise::Rand(i + 90, Seed), 0.f), FVector3f(Pts[i].X, Pts[i].Y, Z)));
-				Piece.Mesh.Append(Thing);
+				const bool bMore = MoreIndex != INDEX_NONE && i % PhoneCoralKeep != 0;
+				Pieces[bMore ? MoreIndex : MainIndex].Mesh.Append(Thing);
 			}
 		}
 	}
@@ -1069,4 +1083,60 @@ TArray<FSeaPiece> FSeaLayout::BuildPieces(bool bWithGeometry) const
 		Pieces.RemoveAll([](const FSeaPiece& P) { return P.Mesh.IsEmpty(); });
 	}
 	return Pieces;
+}
+
+TArray<FVector> FSeaLayout::CoralSpots(int32 Count, int32 Seed) const
+{
+	TArray<FVector> Out;
+	TArray<TSharedPtr<FJsonObject>> Areas;
+	TArray<int32> Weights;
+	int32 Total = 0;
+	for (const TSharedPtr<FJsonValue>& Value : Features)
+	{
+		if (!Value.IsValid())
+		{
+			continue;
+		}
+		const TSharedPtr<FJsonObject> O = Value->AsObject();
+		if (!O.IsValid() || Str(O, TEXT("type"), TEXT("")) != TEXT("coral"))
+		{
+			continue;
+		}
+		TArray<FString> Kinds;
+		O->TryGetStringArrayField(TEXT("kinds"), Kinds);
+		bool bReef = Kinds.Num() == 0;
+		for (const FString& Kind : Kinds)
+		{
+			bReef |= Kind != TEXT("weed");
+		}
+		if (!bReef)
+		{
+			continue;
+		}
+		const int32 W = FMath::Max(1, static_cast<int32>(Num(O, TEXT("count"), 20)));
+		Areas.Add(O);
+		Weights.Add(W);
+		Total += W;
+	}
+	if (Total == 0 || Count <= 0)
+	{
+		return Out;
+	}
+	for (int32 a = 0; a < Areas.Num(); ++a)
+	{
+		const TSharedPtr<FJsonObject>& O = Areas[a];
+		const int32 N = FMath::RoundToInt(static_cast<float>(Count) * Weights[a] / Total);
+		if (N <= 0)
+		{
+			continue;
+		}
+		const int32 S = Seed + static_cast<int32>(Num(O, TEXT("seed"), a)) * 7919;
+		const TArray<TArray<double>> Line = Rows(O, TEXT("line"));
+		const TArray<FVector2D> Pts = Avoiding(Line.Num() ? AlongLine(Line, N, Num(O, TEXT("jitter"), 3.0) * M, S) : InDisc(Nums(O, TEXT("around")), N, S), O);
+		for (const FVector2D& P : Pts)
+		{
+			Out.Add(FVector(P.X, P.Y, GroundZ(P.X, P.Y)));
+		}
+	}
+	return Out;
 }

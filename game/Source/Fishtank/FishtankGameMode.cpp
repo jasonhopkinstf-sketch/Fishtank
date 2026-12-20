@@ -32,6 +32,18 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogFishtank, Log, All);
 
+namespace
+{
+	// 0.3.0 sunlit water (docs/ART_SPEC.md: "colorful, and bright, and the sun comes down"; clear deep blue water).
+	// The water's colour near the surface and at the bottom of the drop-off, and how thick it is at each (times the
+	// WaterDensity setting). Thinner than 0.2.x (0.9 everywhere): about 45 to 50 m can be seen in the shallows, and
+	// the colour fades more gently with distance and depth than real water would.
+	const FLinearColor ShallowWater(0.03f, 0.17f, 0.38f);
+	const FLinearColor DeepWater(0.005f, 0.035f, 0.12f);
+	constexpr float ShallowFog = 0.5f;
+	constexpr float DeepFog = 0.75f;
+}
+
 AFishtankGameMode::AFishtankGameMode()
 {
 	DefaultPawnClass = AFishPawn::StaticClass();
@@ -103,6 +115,11 @@ void AFishtankGameMode::StartPlay()
 	{
 		ASeaWorld* Sea = World->SpawnActor<ASeaWorld>();
 		Sea->Build(Layout);
+		// 0.3.0: Megascans or Fab coral, if the project has any (-FTOff=scans leaves them out).
+		if (!IsOff(TEXT("scans")))
+		{
+			Sea->AddScannedCoral(Layout);
+		}
 		HideSeaPartsForTest(Sea);
 		if (!IsOff(TEXT("fish")))
 		{
@@ -137,6 +154,18 @@ void AFishtankGameMode::StartPlay()
 		if (IConsoleVariable* V = IConsoleManager::Get().FindConsoleVariable(TEXT("r.ScreenPercentage")))
 		{
 			V->Set(TEXT("75"), ECVF_SetByGameSetting);
+		}
+		// 0.3.0: the light shafts come from the volumetric fog; on a phone it is worked out on a coarser grid.
+		static const TCHAR* PhoneFog[][2] = {
+			{ TEXT("r.VolumetricFog.GridPixelSize"), TEXT("16") },
+			{ TEXT("r.VolumetricFog.GridSizeZ"), TEXT("64") },
+		};
+		for (const auto& Q : PhoneFog)
+		{
+			if (IConsoleVariable* V = IConsoleManager::Get().FindConsoleVariable(Q[0]))
+			{
+				V->Set(Q[1], ECVF_SetByGameSetting);
+			}
 		}
 	}
 	for (const auto& Q : Quality)
@@ -244,7 +273,7 @@ void AFishtankGameMode::HideSeaPartsForTest(AActor* Sea) const
 			C->SetCastShadow(false);
 		}
 		if ((IsOff(TEXT("kelp")) && Is(TEXT("Kelp_")))
-			|| (IsOff(TEXT("coral")) && (Is(TEXT("Coral_")) || Is(TEXT("Kina_")) || Is(TEXT("Crawlers_"))))
+			|| (IsOff(TEXT("coral")) && (Is(TEXT("Coral_")) || Is(TEXT("CoralMore_")) || Is(TEXT("Scan_")) || Is(TEXT("Kina_")) || Is(TEXT("Crawlers_"))))
 			|| (IsOff(TEXT("wreck")) && Is(TEXT("Wreck_"))))
 		{
 			C->SetVisibility(false);
@@ -256,17 +285,21 @@ void AFishtankGameMode::SpawnWater()
 {
 	UWorld* World = GetWorld();
 	const float Density = GetDefault<UFishtankSettings>()->WaterDensity;
+	const bool bPhone = FishtankPhone::IsPhone();
 
 	// The sun, high and a little to the north, its light rippling through the surface. The light function also
-	// dims it with depth, so the drop-off is dark and the shallows are bright.
+	// dims it with depth, so the drop-off is dark and the shallows are bright. (M_SeaCaustics traces each point back
+	// to the surface along this direction, so if the sun moves, change the numbers there too.)
+	// 0.3.0: brighter and whiter, since the caustics now dim the light between their bright lines more; the light
+	// shafts in the water are stronger, and rock shades them, except on a phone, where that costs too much.
 	ADirectionalLight* Sun = World->SpawnActor<ADirectionalLight>(FVector::ZeroVector, FRotator(-62.f, 70.f, 0.f));
 	if (UDirectionalLightComponent* L = Cast<UDirectionalLightComponent>(Sun->GetLightComponent()))
 	{
 		L->SetMobility(EComponentMobility::Movable);
-		L->SetIntensity(9.f);
-		L->SetLightColor(FLinearColor(0.82f, 0.95f, 1.f));
-		L->SetVolumetricScatteringIntensity(2.5f);
-		L->bCastVolumetricShadow = true;
+		L->SetIntensity(13.f);
+		L->SetLightColor(FLinearColor(0.92f, 0.97f, 1.f));
+		L->SetVolumetricScatteringIntensity(bPhone ? 2.5f : 4.f);
+		L->bCastVolumetricShadow = !bPhone;
 		L->SetDynamicShadowDistanceMovableLight(9000.f);
 		// How wide the sun is, which sets how soft its shadows are. 0.1.x used 4 degrees for soft underwater
 		// shadows, but the 0.2.2 tests showed dark saw-edged patches on open sand that went away only with
@@ -310,8 +343,8 @@ void AFishtankGameMode::SpawnWater()
 	{
 		S->SetMobility(EComponentMobility::Movable);
 		S->bRealTimeCapture = true;
-		S->Intensity = 1.6f;
-		S->LowerHemisphereColor = FLinearColor(0.02f, 0.08f, 0.09f);
+		S->Intensity = 1.9f;
+		S->LowerHemisphereColor = FLinearColor(0.02f, 0.07f, 0.15f);
 		S->bLowerHemisphereIsBlack = false;
 	}
 	Sky->FinishSpawning(FTransform::Identity);
@@ -328,8 +361,8 @@ void AFishtankGameMode::SpawnWater()
 	if (UDirectionalLightComponent* L = Cast<UDirectionalLightComponent>(Fill->GetLightComponent()))
 	{
 		L->SetMobility(EComponentMobility::Movable);
-		L->SetIntensity(1.1f);
-		L->SetLightColor(FLinearColor(0.35f, 0.75f, 0.8f));
+		L->SetIntensity(1.3f);
+		L->SetLightColor(FLinearColor(0.32f, 0.62f, 1.f));
 		L->SetCastShadows(false);
 		L->SetVolumetricScatteringIntensity(0.f);
 		L->SetAtmosphereSunLight(false);
@@ -338,21 +371,24 @@ void AFishtankGameMode::SpawnWater()
 		FillLight = L;
 	}
 
-	// The water itself: thick enough that the far side of the bay fades out, denser in the deep.
+	// The water itself: clear and blue, thick enough that the far side of the bay fades out, denser in the deep
+	// (SetDepthLight sets the density and colour from how deep the camera is). 0.3.0: thinner and bluer than the
+	// 0.2.x teal, and the volumetric fog scatters more of the sun forward, so the light shafts show.
 	AExponentialHeightFog* Fog = World->SpawnActor<AExponentialHeightFog>(FVector(0.f, 0.f, 0.f), FRotator::ZeroRotator);
 	if (UExponentialHeightFogComponent* F = Fog->GetComponent())
 	{
 		WaterFog = F;
-		F->SetFogDensity(0.9f * Density);
+		F->SetFogDensity(ShallowFog * Density);
 		F->SetFogHeightFalloff(0.03f);
-		F->SetFogInscatteringColor(FLinearColor(0.03f, 0.16f, 0.2f));
+		F->SetFogInscatteringColor(ShallowWater);
 		F->SetFogMaxOpacity(1.f);
 		F->SetStartDistance(0.f);
 		F->SetVolumetricFog(!IsOff(TEXT("volfog")));
-		F->SetVolumetricFogScatteringDistribution(0.65f);
-		F->SetVolumetricFogAlbedo(FColor(140, 220, 230));
-		F->SetVolumetricFogExtinctionScale(1.4f * Density);
-		F->SetVolumetricFogDistance(6000.f);
+		F->SetVolumetricFogScatteringDistribution(0.75f);
+		F->SetVolumetricFogAlbedo(FColor(150, 215, 255));
+		F->SetVolumetricFogExtinctionScale(0.8f * Density);
+		// The shafts reach further on a PC; a phone works out a shorter stretch of water.
+		F->SetVolumetricFogDistance(bPhone ? 3500.f : 8000.f);
 		F->SetVisibility(!IsOff(TEXT("fog")));
 	}
 
@@ -367,12 +403,13 @@ void AFishtankGameMode::SpawnWater()
 		Surface->GetStaticMeshComponent()->SetVisibility(!IsOff(TEXT("surface")));
 	}
 
-	// The camera's look: exposure held in a band so the deep reads as deep, colour a touch rich.
+	// The camera's look: exposure held in a band so the deep reads as deep, colour rich (0.3.0: brighter and more
+	// saturated, with a lighter vignette, for the bright reef of the art spec).
 	Post = World->SpawnActor<APostProcessVolume>();
 	Post->bUnbound = true;
 	FPostProcessSettings& P = Post->Settings;
 	P.bOverride_AutoExposureBias = true;
-	P.AutoExposureBias = 1.f; // Unreal's own default; 0 is a full stop darker
+	P.AutoExposureBias = 1.3f; // Unreal's own default is 1; 0 is a full stop darker
 	P.bOverride_AutoExposureMethod = true;
 	P.AutoExposureMethod = AEM_Histogram;
 	P.bOverride_AutoExposureMinBrightness = true;
@@ -387,11 +424,13 @@ void AFishtankGameMode::SpawnWater()
 	P.bOverride_MotionBlurAmount = true;
 	P.MotionBlurAmount = 0.2f;
 	P.bOverride_BloomIntensity = true;
-	P.BloomIntensity = 0.5f;
+	P.BloomIntensity = 0.65f;
 	P.bOverride_VignetteIntensity = true;
-	P.VignetteIntensity = 0.55f;
+	P.VignetteIntensity = 0.4f;
 	P.bOverride_ColorSaturation = true;
-	P.ColorSaturation = FVector4(1.12f, 1.12f, 1.12f, 1.f);
+	P.ColorSaturation = FVector4(1.22f, 1.22f, 1.22f, 1.f);
+	P.bOverride_ColorContrast = true;
+	P.ColorContrast = FVector4(1.05f, 1.05f, 1.05f, 1.f);
 	P.bOverride_WhiteTemp = true;
 	P.WhiteTemp = 7200.f;
 	P.bOverride_SceneFringeIntensity = true;
@@ -435,26 +474,30 @@ void AFishtankGameMode::SetDepthLight()
 	{
 		return;
 	}
-	// About a fifth of the light from the water around is lost for every 5 m down, but never all of it.
+	// About a seventh of the light from the water around is lost for every 5 m down, but never more than 60% of it
+	// (0.3.0: gentler than 0.2.x's fifth and 70%, and gentler than real water, as the art spec asks).
 	const float Depth = FMath::Max(0.f, -PC->PlayerCameraManager->GetCameraLocation().Z / 100.f);
-	const float F = FMath::Clamp(FMath::Exp(-Depth / 22.f), 0.3f, 1.f);
+	const float F = FMath::Clamp(FMath::Exp(-Depth / 34.f), 0.4f, 1.f);
 	if (FillLight)
 	{
-		FillLight->SetIntensity(1.1f * F);
+		FillLight->SetIntensity(1.3f * F);
 	}
 	if (SkyLight)
 	{
-		SkyLight->SetIntensity(IsOff(TEXT("sky")) ? 0.f : 0.5f + 1.1f * F);
+		SkyLight->SetIntensity(IsOff(TEXT("sky")) ? 0.f : 0.6f + 1.3f * F);
 	}
 	if (WaterFog)
 	{
-		WaterFog->SetFogInscatteringColor(FLinearColor(0.03f, 0.16f, 0.2f) * (0.3f + 0.7f * F));
+		// Bright clear blue near the surface, deep blue and a little thicker at the drop-off.
+		const float Density = GetDefault<UFishtankSettings>()->WaterDensity;
+		WaterFog->SetFogInscatteringColor(FMath::Lerp(DeepWater, ShallowWater, F));
+		WaterFog->SetFogDensity(FMath::Lerp(DeepFog, ShallowFog, F) * Density);
 	}
-	// Auto exposure would brighten the deep straight back up; hold it down from Unreal's default of +1,
+	// Auto exposure would brighten the deep straight back up; hold it down from +1.3 (Unreal's default is +1),
 	// by under a stop at the bottom of the drop-off, so going deeper looks darker but stays readable.
 	if (Post)
 	{
-		Post->Settings.AutoExposureBias = 1.f - 1.1f * (1.f - F);
+		Post->Settings.AutoExposureBias = 1.3f - 1.1f * (1.f - F);
 	}
 }
 
