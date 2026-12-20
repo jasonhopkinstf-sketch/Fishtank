@@ -186,11 +186,11 @@ private:
 	// 0.3.0 camera views.
 	int32 CameraView = 0;
 	float ArmLength = 115.f; // the behind view's distance, from the fish's size (0.3.3: closer; was 5 lengths)
-	float OrbitYaw = 0.f;    // the slow orbit's way round, degrees
+	float OrbitYaw = 0.f;    // the slow orbit's way round, degrees (0.3.4: the phase of its swing along one side)
 	float OrbitPitch = -12.f; // 0.3.4: the orbit's look down, steeper while rock is in the way
 	float ViewDist = 115.f;  // 0.3.4: the view's camera distance (cm), before coming in for rock
 	float ShownDist = 115.f; // 0.3.4: the distance now, eased in and out
-	int32 SideSign = 1;      // 0.3.4 side-on: 1 the camera on the fish's left, -1 on its right
+	int32 SideSign = 1;      // 0.3.4 side-on and orbit: 1 the camera on the fish's left, -1 on its right
 	float SideCheck = 0.f;   // 0.3.4 side-on: seconds until the sides are compared again
 
 	// 0.3.0 the glass-bottom boat.
