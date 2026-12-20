@@ -331,7 +331,14 @@ int32 ASeaWorld::AddScannedCoral(const FSeaLayout& Layout)
 		const int32 k = FMath::Min(static_cast<int32>(SeaNoise::Rand(i, 4242) * Scans.Num()), Scans.Num() - 1);
 		const FBoxSphereBounds& B = Scans[k].Bounds;
 		// About its own size, but never more than 2.5 m across.
-		const float Scale = FMath::Min(FMath::Lerp(0.8f, 1.3f, SeaNoise::Rand(i, 4243)), 125.f / FMath::Max(B.BoxExtent.GetMax(), 1.f));
+		float Scale = FMath::Min(FMath::Lerp(0.8f, 1.3f, SeaNoise::Rand(i, 4243)), 125.f / FMath::Max(static_cast<float>(B.BoxExtent.GetMax()), 1.f));
+		// 0.3.1: nothing reaches within 60 cm of the surface (rock tops can be 1.2 m down).
+		const float Room = -60.f - static_cast<float>(Spots[i].Z);
+		if (Room < 20.f)
+		{
+			continue;
+		}
+		Scale = FMath::Min(Scale, Room / FMath::Max(2.f * static_cast<float>(B.BoxExtent.Z) * 0.88f, 1.f));
 		const float Height = 2.f * B.BoxExtent.Z * Scale;
 		// Its lowest point a little into the ground, so no edge hangs in the water.
 		const float Z = Spots[i].Z - (B.Origin.Z - B.BoxExtent.Z) * Scale - 0.12f * Height;
