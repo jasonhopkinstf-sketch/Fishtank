@@ -97,7 +97,8 @@ public:
 	static FString DefaultPath();
 	/**
 	 * 0.3.0: a phone draws one coral in every this many. BuildPieces puts the rest in ...More_ pieces (0.3.1:
-	 * ReefMore_, CoralMore_, SoftMore_), which ASeaWorld leaves out on a phone.
+	 * ReefMore_, CoralMore_, SoftMore_), which ASeaWorld leaves out on a phone. 0.3.4: the default; a coral area's
+	 * "phoneKeep" in sea.json sets its own (1 keeps all of it on a phone).
 	 */
 	static constexpr int32 PhoneCoralKeep = 3;
 	/**

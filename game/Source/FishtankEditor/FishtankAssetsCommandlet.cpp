@@ -259,12 +259,15 @@ float3 sand = lerp(float3(0.37, 0.33, 0.24), float3(0.62, 0.57, 0.43), saturate(
 // 0.3.1: the same warm stone as the rocks (M_SeaRock), with patches of pink-to-mauve coralline crust and green-gold
 // turf rather than one lilac coat.
 // 0.3.3: warmer stone (rust-brown to ochre-sandstone), and the crust in smaller patches of pink, purple or red.
-float3 rock = lerp(float3(0.56, 0.34, 0.22), float3(0.7, 0.52, 0.32), smoothstep(0.05, 0.95, n));
-float3 crust = lerp(float3(1.0, 0.4, 0.58), float3(0.6, 0.3, 0.86), smoothstep(0.4, 0.55, nz[0]));
+// 0.3.4: deeper and more crusted, as the reef ridges' flanks are rock to their foot now and they should read as reef,
+// not as pale stone: richer brown stone, more and bigger patches of coralline and turf, darker in the hollows.
+float3 rock = lerp(float3(0.42, 0.25, 0.17), float3(0.6, 0.42, 0.27), smoothstep(0.05, 0.95, n));
+float3 crust = lerp(float3(1.0, 0.36, 0.56), float3(0.58, 0.28, 0.86), smoothstep(0.4, 0.55, nz[0]));
 crust = lerp(crust, float3(0.9, 0.22, 0.24), smoothstep(0.6, 0.72, nz[0]));
-float3 turf = float3(0.55, 0.58, 0.18);
-rock = lerp(rock, turf, 0.6 * smoothstep(0.55, 0.75, nz[0]) * saturate(Nrm.z) * (1.0 - smoothstep(0.5, 0.7, nz[1])));
-rock = lerp(rock, crust, 0.8 * smoothstep(0.62, 0.78, nz[1] + 0.1 * saturate(Nrm.z)));
+float3 turf = float3(0.5, 0.6, 0.16);
+rock = lerp(rock, turf, 0.65 * smoothstep(0.5, 0.7, nz[0]) * saturate(Nrm.z) * (1.0 - smoothstep(0.5, 0.7, nz[1])));
+rock = lerp(rock, crust, 0.85 * smoothstep(0.55, 0.72, nz[1] + 0.1 * saturate(Nrm.z)));
+rock *= lerp(0.75, 1.0, smoothstep(0.25, 0.6, nz[1]));
 // Noise along the edge where sand meets rock, so it isn't a straight hard line.
 float s = smoothstep(0.2, 0.8, Sand.r + (n - 0.5) * 0.3);
 Rough = lerp(0.8, 0.95, s);
@@ -313,7 +316,8 @@ c = saturate(pow(c, float3(1.2, 1.2, 1.2)) * 1.2);
 float depth = max(-Pos.z / 100.0, 0.0);
 float bright = saturate((max(c.r, max(c.g, c.b)) - 0.55) * 2.5);
 Glow = c * bright * (0.1 * exp(-depth / 25.0) + 0.3 * smoothstep(8.0, 30.0, depth));
-Sub = c * 0.6 * exp(-depth / 38.0);
+// 0.3.4: less (was 0.6), so sea fans and anemones against the light stay solid colour rather than glowing pale.
+Sub = c * 0.42 * exp(-depth / 38.0);
 return c;
 )");
 
@@ -382,8 +386,9 @@ float swell = nz[0] * 0.5 + nz[1] * 0.33 + nz[2] * 0.17;
 float threads = pow(saturate(1.0 - abs(nz[1] - nz[2]) * 3.0), 5.0) * saturate(swell * 1.6 - 0.2);
 // 0.3.3: a second, finer shimmer of sparkles that runs quicker than the swell, so the surface visibly moves.
 float sparkle = pow(saturate(1.0 - abs(nz[2] - nz[0]) * 4.5), 9.0) * (0.6 + 0.4 * sin(Time * 1.7 + nz[1] * 9.0));
-// Fine detail fades towards the horizon, before it shrinks to a shimmer.
-float detail = smoothstep(0.08, 0.5, up);
+// Fine detail fades towards the horizon, before it shrinks to a shimmer. 0.3.4: it holds to lower angles (was from 0.08
+// to 0.5), so the surface's ripples still show round the glass-bottom boat seen from a distance below.
+float detail = smoothstep(0.03, 0.4, up);
 float window = smoothstep(0.42, 0.8, up);
 float3 water = float3(0.1, 0.42, 0.78);
 // 0.3.3: the window was a pale (0.55, 0.86, 1) that, once the camera's exposure settled on it, read as dull grey-blue.
@@ -393,7 +398,9 @@ sky += float3(0.8, 0.95, 1.0) * (threads * 2.6 + sparkle * 1.8) * detail;
 // The sun shining through, at its angle under water (bent from 62 to 69 degrees up): a white-hot core, a warm halo and
 // a wide glow, so it shows from most upward views (0.3.0's glow was only a few degrees wide), and rays fanning out
 // from it that turn slowly with the swell.
-float3 toSun = float3(-0.121, -0.332, 0.935);
+// 0.3.4: drawn a little higher (74 degrees up, was 69), so a steep look up past the zenith catches its halo at the
+// picture's edge; the light shafts in the water still come at the true angle, a few degrees off, which doesn't show.
+float3 toSun = float3(-0.094, -0.259, 0.961);
 float sunAt = saturate(dot(v, toSun));
 float core = pow(sunAt, 600.0);
 float halo = pow(sunAt, 60.0);
@@ -402,9 +409,19 @@ float3 ax = normalize(cross(toSun, float3(0.0, 0.0, 1.0)));
 float3 ay = cross(toSun, ax);
 float ang = atan2(dot(v, ay), dot(v, ax));
 float rays = pow(0.5 + 0.5 * sin(ang * 17.0 + swell * 5.0 + Time * 0.15), 3.0) * (0.6 + 0.4 * sin(ang * 5.0 - Time * 0.1));
-sky += float3(1.0, 0.95, 0.82) * (core * 40.0 + halo * 5.0 + wide * 1.4 + rays * wide * 1.6);
-// Outside the window, the surface is a dim mirror of the water, still moving a little.
-float3 mirror = water * (0.85 + 0.3 * lerp(0.5, swell, detail)) * lerp(1.0, 1.6, smoothstep(0.1, 0.42, up));
+// 0.3.4: the sun showed only when the view took it in (looking up and to the south). Now its glow and rays reach right
+// across the window: a broad warm glow brighter towards the sun's side, and rays fanning out from it over the whole
+// window, so a look straight up (-FTCam=0,-60,-2,90,70, with the sun just out of the picture) still shows where it is.
+float broad = pow(sunAt, 2.2);
+float fanRays = pow(0.5 + 0.5 * sin(ang * 11.0 + swell * 3.0 + Time * 0.12), 4.0) * (0.55 + 0.45 * sin(ang * 3.0 - Time * 0.07));
+sky += float3(1.0, 0.95, 0.82) * (core * 40.0 + halo * 6.0 + wide * 1.8 + rays * wide * 2.0 + broad * (0.45 + fanRays * 1.1) * detail);
+// Outside the window, the surface is a mirror of the water, still moving. 0.3.4: brighter and silvery near the window's
+// edge (where it turns from window to mirror, real water shines brightest), with the swell showing in it, so from below
+// the surface reads as a ceiling right out to the distance (and the boat sits on it) rather than fading into the water.
+float edgeAt = (up - 0.62) / 0.08;
+float edge = exp(-edgeAt * edgeAt);
+float3 mirror = water * (1.15 + 0.45 * lerp(0.5, swell, detail)) * lerp(1.0, 1.6, smoothstep(0.1, 0.42, up));
+mirror += float3(0.55, 0.78, 0.95) * (edge * 0.6 + threads * 0.6 * detail * (1.0 - window));
 Opac = lerp(1.0, 0.9, window);
 return lerp(mirror, sky, window);
 )");
@@ -992,23 +1009,25 @@ return float3(0.0, wave + flutter, 0.0);
 			// 0.3.3: from below, the hull's bottom faces away from the sun and showed as a dark slab against the bright
 			// surface. Faces that look down now give back some of their own paint, as the bright sand's light would
 			// (a painted hull, not a silhouette).
-			UMaterialExpressionCustom* Lift = Custom(M, TEXT("return Col.rgb * saturate(-Nrm.z) * 1.2;"), CMOT_Float3,
+			// 0.3.4: less (was 1.2): at 1.2 the painted bottom glowed, and through the water at a distance it read as a
+			// pale slab floating mid-water rather than a red-bottomed hull.
+			UMaterialExpressionCustom* Lift = Custom(M, TEXT("return Col.rgb * saturate(-Nrm.z) * 0.45;"), CMOT_Float3,
 				{ FPin(TEXT("Col"), Node<UMaterialExpressionVertexColor>(M, -900, 600)), FPin(TEXT("Nrm"), Node<UMaterialExpressionVertexNormalWS>(M, -900, 700)) }, {}, 600);
 			UMaterialEditingLibrary::ConnectMaterialProperty(Lift, TEXT(""), MP_EmissiveColor);
 			Finish(M);
 		}
 		{
-			// 0.3.0: the boat's glass floor: clear with a faint blue-green tint, glossy, lit, seen from both sides.
+			// 0.3.0: the boat's glass floor: clear with a faint blue-green tint, seen from both sides.
+			// 0.3.4: unlit and barely there. Lit by the bright sun at 15% opacity, the pale glass laid a milky veil over the
+			// whole boat view; now it only darkens and tints what is under it a little (6%), and costs no lighting.
 			UMaterial* M = FreshMaterial(TEXT("M_SeaGlass"));
 			M->bUsedWithNanite = false;
 			M->TwoSided = true;
 			M->BlendMode = BLEND_Translucent;
-			M->TranslucencyLightingMode = TLM_Surface;
-			UMaterialExpressionCustom* C = Custom(M, TEXT("return float3(0.7, 0.88, 0.9);"), CMOT_Float3, {});
-			UMaterialEditingLibrary::ConnectMaterialProperty(C, TEXT(""), MP_BaseColor);
-			UMaterialEditingLibrary::ConnectMaterialProperty(Const(M, 0.15f, 200), TEXT(""), MP_Opacity);
-			UMaterialEditingLibrary::ConnectMaterialProperty(Const(M, 0.05f, 300), TEXT(""), MP_Roughness);
-			UMaterialEditingLibrary::ConnectMaterialProperty(Const(M, 0.8f, 400), TEXT(""), MP_Specular);
+			M->SetShadingModel(MSM_Unlit);
+			UMaterialExpressionCustom* C = Custom(M, TEXT("return float3(0.01, 0.05, 0.06);"), CMOT_Float3, {});
+			UMaterialEditingLibrary::ConnectMaterialProperty(C, TEXT(""), MP_EmissiveColor);
+			UMaterialEditingLibrary::ConnectMaterialProperty(Const(M, 0.06f, 200), TEXT(""), MP_Opacity);
 			Finish(M);
 		}
 		return Out;

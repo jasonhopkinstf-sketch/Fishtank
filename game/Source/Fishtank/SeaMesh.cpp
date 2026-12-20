@@ -276,6 +276,65 @@ namespace
 	{
 		return FLinearColor(C.R * Amount, C.G * Amount, C.B * Amount, C.A);
 	}
+
+	/**
+	 * 0.3.4: a bent, tapering limb for coral, from A towards B, bowed through Ctrl (a quadratic curve), Steps rings
+	 * along it, Sides round. With bCap the tip is closed with a short rounded point, so branches end in a bud rather
+	 * than an open pipe. Colour goes from C0 at A to C1 at B (the cap is C1); UV.y (sway) from Sway0 to Sway1. The
+	 * rings follow the curve without twisting, and face outward the same way Tube's do.
+	 */
+	void Limb(FSeaMesh& M, const FVector3f& A, const FVector3f& Ctrl, const FVector3f& B, float R0, float R1, int32 Steps, int32 Sides,
+		const FLinearColor& C0, const FLinearColor& C1, float Phase, float Sway0, float Sway1, bool bCap)
+	{
+		Steps = FMath::Max(Steps, 1);
+		Sides = FMath::Max(Sides, 3);
+		auto At = [&](float t) { const float u = 1.f - t; return A * (u * u) + Ctrl * (2.f * u * t) + B * (t * t); };
+		auto Along = [&](float t) { return ((Ctrl - A) * (2.f * (1.f - t)) + (B - Ctrl) * (2.f * t)).GetSafeNormal(UE_SMALL_NUMBER, FVector3f::UpVector); };
+		FVector3f Axis = Along(0.f);
+		FVector3f Side = (FMath::Abs(Axis.Z) < 0.9f ? FVector3f::CrossProduct(Axis, FVector3f::UpVector) : FVector3f::CrossProduct(Axis, FVector3f::ForwardVector)).GetSafeNormal();
+		const int32 Base = M.Num();
+		for (int32 i = 0; i <= Steps; ++i)
+		{
+			const float t = static_cast<float>(i) / Steps;
+			Axis = Along(t);
+			// Carry the side vector along the curve, so the rings don't twist.
+			Side = (Side - Axis * FVector3f::DotProduct(Side, Axis)).GetSafeNormal(UE_SMALL_NUMBER, Side);
+			const FVector3f Side2 = FVector3f::CrossProduct(Axis, Side);
+			const FVector3f C = At(t);
+			const float R = FMath::Lerp(R0, R1, t);
+			const FLinearColor Col = FMath::Lerp(C0, C1, t);
+			const float Sway = FMath::Lerp(Sway0, Sway1, t);
+			for (int32 s = 0; s <= Sides; ++s)
+			{
+				const float a = 2.f * PI * s / Sides;
+				M.Add(C + (Side * FMath::Cos(a) + Side2 * FMath::Sin(a)) * R, FVector2f(Phase, Sway), Col);
+			}
+		}
+		for (int32 i = 0; i < Steps; ++i)
+		{
+			for (int32 s = 0; s < Sides; ++s)
+			{
+				const int32 a0 = Base + i * (Sides + 1) + s, a1 = a0 + 1;
+				const int32 b0 = a0 + Sides + 1, b1 = b0 + 1;
+				M.Quad(a0, a1, b1, b0);
+			}
+		}
+		if (bCap)
+		{
+			const int32 Last = Base + Steps * (Sides + 1);
+			const int32 Tip = M.Add(B + Along(1.f) * R1 * 1.3f, FVector2f(Phase, Sway1), C1);
+			for (int32 s = 0; s < Sides; ++s)
+			{
+				M.Tri(Last + s, Last + s + 1, Tip);
+			}
+		}
+	}
+
+	/** 0.3.4: turns V about the unit axis Axis by Angle (radians). */
+	FVector3f Turned(const FVector3f& V, const FVector3f& Axis, float Angle)
+	{
+		return V * FMath::Cos(Angle) + FVector3f::CrossProduct(Axis, V) * FMath::Sin(Angle) + Axis * FVector3f::DotProduct(Axis, V) * (1.f - FMath::Cos(Angle));
+	}
 }
 
 namespace SeaShapes
@@ -911,32 +970,180 @@ namespace SeaShapes
 		case ECoral::Branch:
 		{
 			// Antler coral: each branch splits in two or three, a little thinner each time.
+			// 0.3.4: the branches are bowed (each bends out and then up again, as growing coral turns to the light), the
+			// forks are Y-shaped with the two arms splayed in the branch's own plane, the trunk splits low into several
+			// stems so the colony is a rounded bush rather than one tree, and each tip ends in a rounded bright bud.
 			struct FBranch { FVector3f From; FVector3f Dir; float Len; float R; int32 Depth; };
-			TArray<FBranch> Todo = { { FVector3f::ZeroVector, FVector3f::UpVector, Size * 0.32f, Size * 0.05f, 0 } };
+			TArray<FBranch> Todo;
+			const int32 Stems = 3 + FMath::FloorToInt(Rand(1, Seed) * 3.f);
+			for (int32 k = 0; k < Stems; ++k)
+			{
+				const float Yaw = 2.f * PI * (k + 0.5f * Rand(k + 3, Seed)) / Stems;
+				const FVector3f Out(FMath::Cos(Yaw), FMath::Sin(Yaw), 0.f);
+				Todo.Add({ Out * Size * 0.04f, (FVector3f::UpVector + Out * (0.45f + 0.35f * Rand(k + 5, Seed))).GetSafeNormal(), Size * 0.2f, Size * 0.045f, 0 });
+			}
 			int32 Count = 0;
-			while (Todo.Num() && Count < 200)
+			while (Todo.Num() && Count < 180)
 			{
 				const FBranch Br = Todo.Pop(EAllowShrinking::No);
 				const FVector3f To = Br.From + Br.Dir * Br.Len;
-				const float t0 = Br.Depth / 5.f, t1 = (Br.Depth + 1) / 5.f;
-				Tube(M, Br.From, To, Br.R, Br.R * 0.72f, 6, Grade(t0), Grade(t1));
+				// Bowed outward from the colony's middle, then turning up.
+				const FVector3f Outward = FVector3f(Br.Dir.X, Br.Dir.Y, 0.f).GetSafeNormal(UE_SMALL_NUMBER, FVector3f::ForwardVector);
+				const FVector3f Ctrl = (Br.From + To) * 0.5f + Outward * Br.Len * 0.12f - FVector3f::UpVector * Br.Len * 0.05f;
+				const float t0 = Br.Depth / 4.f, t1 = (Br.Depth + 1) / 4.f;
+				const bool bEnd = Br.Depth >= 3;
+				Limb(M, Br.From, Ctrl, To, Br.R, Br.R * 0.74f, 2, 6, Grade(t0 * 0.8f), bEnd ? Tip : Grade(t1 * 0.8f), 0.f, 0.f, 0.f, bEnd);
 				++Count;
-				if (Br.Depth < 4)
+				if (!bEnd)
 				{
-					const int32 Kids = 2 + (Rand(Count, Seed) > 0.6f ? 1 : 0);
-					for (int32 k = 0; k < Kids; ++k)
+					// A Y fork: two arms either side of the branch, splayed by 25 to 45 degrees, sometimes a third up the middle.
+					const FVector3f Across = FVector3f::CrossProduct(Br.Dir, FMath::Abs(Br.Dir.Z) < 0.95f ? FVector3f::UpVector : FVector3f::ForwardVector).GetSafeNormal();
+					const FVector3f Plane = Turned(Across, Br.Dir, 2.f * PI * Rand(Count * 13, Seed));
+					const float Splay = 0.45f + 0.35f * Rand(Count * 17, Seed);
+					for (const float S : { 1.f, -1.f })
 					{
-						const float Yaw = 2.f * PI * (k + Rand(Count * 7 + k, Seed)) / Kids;
-						const float Tilt = 0.35f + 0.35f * Rand(Count * 11 + k, Seed);
-						const FVector3f Out(FMath::Cos(Yaw), FMath::Sin(Yaw), 0.f);
-						const FVector3f Dir = (Br.Dir * FMath::Cos(Tilt) + Out * FMath::Sin(Tilt) + FVector3f(0.f, 0.f, 0.25f)).GetSafeNormal();
-						Todo.Add({ To, Dir, Br.Len * 0.78f, Br.R * 0.72f, Br.Depth + 1 });
+						const FVector3f Dir = (Br.Dir * FMath::Cos(Splay) + Plane * (S * FMath::Sin(Splay)) + FVector3f(0.f, 0.f, 0.2f)).GetSafeNormal();
+						Todo.Add({ To, Dir, Br.Len * (0.8f + 0.15f * Rand(Count * 19 + (S > 0.f ? 1 : 0), Seed)), Br.R * 0.74f, Br.Depth + 1 });
+					}
+					if (Rand(Count * 23, Seed) > 0.7f)
+					{
+						Todo.Add({ To, (Br.Dir + FVector3f(0.f, 0.f, 0.3f)).GetSafeNormal(), Br.Len * 0.7f, Br.R * 0.7f, Br.Depth + 1 });
 					}
 				}
-				else
+			}
+			break;
+		}
+		case ECoral::Staghorn:
+		{
+			// 0.3.4: staghorn: long, straight-ish cylinders rising at a slant from a shared base, a few with a side branch
+			// part way up, all ending in pale pointed tips (where real staghorn grows, it has no colour yet).
+			const FLinearColor Pale = FMath::Lerp(Tip, FLinearColor(1.f, 0.95f, 0.85f), 0.35f);
+			const int32 Count = 6 + FMath::FloorToInt(Rand(1, Seed) * 5.f);
+			for (int32 k = 0; k < Count; ++k)
+			{
+				const float Yaw = 2.f * PI * (k + 0.6f * Rand(k + 7, Seed)) / Count;
+				const float Lean = 0.35f + 0.55f * Rand(k + 9, Seed);
+				const FVector3f Out(FMath::Cos(Yaw), FMath::Sin(Yaw), 0.f);
+				const FVector3f Dir = (FVector3f::UpVector * FMath::Cos(Lean) + Out * FMath::Sin(Lean)).GetSafeNormal();
+				const float Len = Size * (0.55f + 0.45f * Rand(k + 11, Seed));
+				const FVector3f From = Out * Size * 0.05f;
+				const FVector3f To = From + Dir * Len;
+				const float R = Size * (0.028f + 0.01f * Rand(k + 13, Seed));
+				Limb(M, From, (From + To) * 0.5f + Out * Len * 0.06f, To, R, R * 0.55f, 3, 6, Deep, Pale, 0.f, 0.f, 0.f, true);
+				if (Rand(k + 15, Seed) > 0.45f)
 				{
-					// A pale tip.
-					Tube(M, To, To + Br.Dir * Br.R * 2.f, Br.R * 0.72f, 0.2f, 5, Tip, Tip);
+					// A side branch from a third to two thirds of the way up.
+					const float At = 0.35f + 0.3f * Rand(k + 17, Seed);
+					const FVector3f From2 = From + Dir * Len * At;
+					const FVector3f Side = Turned(Out, FVector3f::UpVector, (Rand(k + 19, Seed) > 0.5f ? 1.f : -1.f) * 0.9f);
+					const FVector3f Dir2 = (Dir + Side * 0.7f + FVector3f(0.f, 0.f, 0.25f)).GetSafeNormal();
+					const float Len2 = Len * (0.35f + 0.2f * Rand(k + 21, Seed));
+					Limb(M, From2, From2 + Dir2 * Len2 * 0.5f, From2 + Dir2 * Len2, R * 0.75f, R * 0.45f, 2, 5, Grade(0.4f + 0.3f * At), Pale, 0.f, 0.f, 0.f, true);
+				}
+			}
+			break;
+		}
+		case ECoral::Plate:
+		{
+			// 0.3.4: plate coral: two or three thin plates stepping up on a short stem, each most of a circle, gently rippled,
+			// turned up at the rim into a bright lip, deeper underneath. Broad plates catch the light down the reef slope.
+			const int32 Tiers = 2 + (Rand(2, Seed) > 0.5f ? 1 : 0);
+			// The stem reaches the top plate.
+			const float StemTop = Size * (0.12f + 0.11f * (Tiers - 1));
+			Limb(M, FVector3f::ZeroVector, FVector3f(0.f, 0.f, StemTop * 0.5f), FVector3f(0.f, 0.f, StemTop), Size * 0.06f, Size * 0.045f, 2, 8, Deep, Shade(Colour, 0.7f), 0.f, 0.f, 0.f, false);
+			for (int32 Tier = 0; Tier < Tiers; ++Tier)
+			{
+				const float Reach = Size * (0.55f - 0.12f * Tier) * (0.85f + 0.3f * Rand(Tier + 30, Seed));
+				const float H = Size * (0.12f + 0.11f * Tier);
+				const float Start = 2.f * PI * Rand(Tier + 32, Seed);
+				const float Span = 2.f * PI * (0.6f + 0.3f * Rand(Tier + 34, Seed));
+				const FVector2f Off(Size * 0.08f * (Rand(Tier + 36, Seed) - 0.5f), Size * 0.08f * (Rand(Tier + 38, Seed) - 0.5f));
+				const int32 Rings = 6, Round = 28;
+				const float Thick = FMath::Max(Size * 0.012f, 0.6f);
+				for (int32 Face = 0; Face < 2; ++Face)
+				{
+					const int32 Base = M.Num();
+					for (int32 r = 0; r <= Rings; ++r)
+					{
+						const float u = static_cast<float>(r) / Rings;
+						for (int32 s = 0; s <= Round; ++s)
+						{
+							const float a = Start + Span * s / Round;
+							const float Ripple = 1.f + 0.1f * Fbm(FVector3f(FMath::Cos(a) * 2.f, FMath::Sin(a) * 2.f, Tier * 3.f), 2, Seed);
+							const float Rad = Reach * (0.12f + 0.88f * u) * Ripple;
+							// Flat across, then curling up at the rim (the lip), with a slow wave round the edge.
+							const float Lip = FMath::Square(FMath::Max(u - 0.72f, 0.f) / 0.28f) * Size * 0.09f;
+							const float Wave = Size * 0.025f * u * FMath::Sin(a * 3.f + Tier);
+							const float Z = H + Lip + Wave - Size * 0.03f * u + (Face == 0 ? Thick : -Thick);
+							const FLinearColor Col = Face == 0 ? (u > 0.8f ? FMath::Lerp(Grade(0.75f), Tip, (u - 0.8f) / 0.2f) : Grade(0.35f + 0.5f * u)) : Shade(Colour, 0.4f);
+							M.Add(FVector3f(Off.X + FMath::Cos(a) * Rad, Off.Y + FMath::Sin(a) * Rad, Z), FVector2f::ZeroVector, Col);
+						}
+					}
+					for (int32 r = 0; r < Rings; ++r)
+					{
+						for (int32 s = 0; s < Round; ++s)
+						{
+							const int32 a0 = Base + r * (Round + 1) + s, a1 = a0 + 1;
+							const int32 b0 = a0 + Round + 1, b1 = b0 + 1;
+							if (Face == 0)
+							{
+								M.Quad(a0, b0, b1, a1);
+							}
+							else
+							{
+								M.Quad(a0, a1, b1, b0);
+							}
+						}
+					}
+				}
+			}
+			break;
+		}
+		case ECoral::Finger:
+		{
+			// 0.3.4: soft finger coral (it sways): a short fleshy trunk opening into a crown of plump, round-tipped fingers,
+			// paler towards the tips where the polyps are.
+			const FVector3f Top(0.f, 0.f, Size * 0.25f);
+			Limb(M, FVector3f::ZeroVector, FVector3f(0.f, 0.f, Size * 0.12f), Top, Size * 0.13f, Size * 0.1f, 2, 8, Deep, Colour, Rand(3, Seed), 0.f, 0.15f, false);
+			const int32 Fingers = 7 + FMath::FloorToInt(Rand(4, Seed) * 7.f);
+			for (int32 k = 0; k < Fingers; ++k)
+			{
+				const float Yaw = 2.f * PI * (k + 0.7f * Rand(k + 40, Seed)) / Fingers;
+				const float Lean = 0.25f + 0.75f * Rand(k + 42, Seed);
+				const FVector3f Out(FMath::Cos(Yaw), FMath::Sin(Yaw), 0.f);
+				const FVector3f From = Top + Out * Size * 0.06f * Rand(k + 44, Seed);
+				const FVector3f Dir = (FVector3f::UpVector * FMath::Cos(Lean) + Out * FMath::Sin(Lean)).GetSafeNormal();
+				const float Len = Size * (0.3f + 0.25f * Rand(k + 46, Seed));
+				const FVector3f To = From + Dir * Len + FVector3f(0.f, 0.f, Len * 0.15f);
+				const float R = Size * (0.045f + 0.02f * Rand(k + 48, Seed));
+				Limb(M, From, From + Dir * Len * 0.55f, To, R, R * 0.85f, 3, 7, Colour, Tip, Rand(k + 50, Seed), 0.15f, 1.f, true);
+			}
+			break;
+		}
+		case ECoral::Whip:
+		{
+			// 0.3.4: sea whips (they sway): a few long, thin, gently curving rods from one holdfast, some forking once,
+			// bright to the tip.
+			const int32 Count = 3 + FMath::FloorToInt(Rand(5, Seed) * 5.f);
+			for (int32 k = 0; k < Count; ++k)
+			{
+				const float Yaw = 2.f * PI * (k + Rand(k + 60, Seed)) / Count;
+				const float Lean = 0.1f + 0.4f * Rand(k + 62, Seed);
+				const FVector3f Out(FMath::Cos(Yaw), FMath::Sin(Yaw), 0.f);
+				const FVector3f Dir = (FVector3f::UpVector * FMath::Cos(Lean) + Out * FMath::Sin(Lean)).GetSafeNormal();
+				const float Len = Size * (0.8f + 0.6f * Rand(k + 64, Seed));
+				const FVector3f To = Dir * Len;
+				const FVector3f Ctrl = Dir * Len * 0.5f + Out * Len * (0.1f + 0.15f * Rand(k + 66, Seed));
+				const float R = FMath::Max(Size * 0.014f, 0.5f);
+				const float Phase = Rand(k + 68, Seed);
+				Limb(M, FVector3f::ZeroVector, Ctrl, To, R, R * 0.5f, 5, 5, Deep, Tip, Phase, 0.f, 1.f, true);
+				if (Rand(k + 70, Seed) > 0.55f)
+				{
+					// A fork about halfway up (on the curve), leaning the other way.
+					const float u = 0.5f, v = 0.5f;
+					const FVector3f Mid = Ctrl * (2.f * u * v) + To * (u * u);
+					const FVector3f Dir2 = (FVector3f::UpVector - Out * 0.4f).GetSafeNormal();
+					Limb(M, Mid, Mid + Dir2 * Len * 0.25f, Mid + Dir2 * Len * 0.45f, R * 0.8f, R * 0.45f, 3, 5, Grade(0.55f), Tip, Phase, 0.5f, 1.f, true);
 				}
 			}
 			break;
@@ -980,12 +1187,19 @@ namespace SeaShapes
 		case ECoral::Brain:
 		{
 			// 0.3.1: smaller brains are cut less finely (1,280 triangles rather than 5,120).
-			M = Rock(FVector3f(Size * 0.5f, Size * 0.5f, Size * 0.36f), Seed, 0.06f, Size >= 120.f ? 4 : 3);
+			// 0.3.4: the grooves are cut into the shape, not only painted: winding ridges stand out from the dome and the
+			// valleys between them sink in (about 3% of its size), so the light catches them. Cut finer from 70 cm across
+			// so the grooves can show. The valleys are deep colour, the ridge crests bright.
+			const FVector3f Radii(Size * 0.5f, Size * 0.5f, Size * 0.36f);
+			M = Rock(Radii, Seed, 0.06f, Size >= 70.f ? 4 : 3);
 			for (int32 v = 0; v < M.Num(); ++v)
 			{
-				// Winding grooves.
-				const float g = Ridged(M.P[v] / (Size * 0.08f), 2, Seed);
-				M.C[v] = FMath::Lerp(Deep, Tip, FMath::SmoothStep(0.5f, 0.85f, g));
+				// Winding grooves, a little bent by a slower noise so they meander.
+				const FVector3f Q = M.P[v] / (Size * 0.11f) + FVector3f(Fbm(M.P[v] / (Size * 0.3f), 2, Seed + 3)) * 0.6f;
+				const float g = Ridged(Q, 2, Seed);
+				const FVector3f Out = (M.P[v] / Radii).GetSafeNormal(UE_SMALL_NUMBER, FVector3f::UpVector);
+				M.P[v] += Out * (Size * 0.03f * (FMath::SmoothStep(0.35f, 0.8f, g) - 0.5f));
+				M.C[v] = FMath::Lerp(Shade(Deep, 0.8f), Tip, FMath::SmoothStep(0.45f, 0.85f, g));
 			}
 			break;
 		}
@@ -1040,19 +1254,29 @@ namespace SeaShapes
 			});
 			if (Tips.Num() >= 2)
 			{
+				// 0.3.4: solid lace. The web is cut into three bands out from the hub, each its own shade (deep, a brighter
+				// lace band, then the colour), so the fan reads as patterned and opaque.
 				const FLinearColor WebIn = Shade(Deep, 0.9f), WebOut = Shade(Colour, 0.75f);
-				const int32 h = M.Add(FVector3f(0.f, Hub.X, Hub.Y), FVector2f(0.f, Hub.Y / Size * 0.3f), WebIn);
-				int32 Prev = -1;
-				for (const FVector2f& T : Tips)
+				const float Ring[] = { 0.f, 0.45f, 0.72f, 0.93f };
+				const FLinearColor RingCol[] = { WebIn, Shade(Colour, 0.55f), Shade(Tip, 0.85f), WebOut };
+				TArray<int32> Prev;
+				for (int32 t = 0; t < Tips.Num(); ++t)
 				{
-					// A little in from the tip, so the twigs' bright ends stand out past the web's edge.
-					const FVector2f E = Hub + (T - Hub) * 0.93f;
-					const int32 e = M.Add(FVector3f(0.f, E.X, E.Y), FVector2f(0.f, E.Y / Size * 0.3f), WebOut);
-					if (Prev >= 0)
+					TArray<int32> Here;
+					for (int32 r = 0; r < 4; ++r)
 					{
-						M.Tri(h, Prev, e);
+						const FVector2f E = Hub + (Tips[t] - Hub) * Ring[r];
+						Here.Add(M.Add(FVector3f(0.f, E.X, E.Y), FVector2f(0.f, E.Y / Size * 0.3f), RingCol[r]));
 					}
-					Prev = e;
+					if (Prev.Num() == 4)
+					{
+						M.Tri(Prev[0], Prev[1], Here[1]);
+						for (int32 r = 1; r < 3; ++r)
+						{
+							M.Quad(Prev[r], Prev[r + 1], Here[r + 1], Here[r]);
+						}
+					}
+					Prev = MoveTemp(Here);
 				}
 			}
 			break;
@@ -1085,6 +1309,11 @@ namespace SeaShapes
 				const float H = Size * (0.4f + 0.6f * Rand(k + 10, Seed));
 				const FVector3f Lean(FMath::Cos(a) * H * 0.15f, FMath::Sin(a) * H * 0.15f, H);
 				Tube(M, Base, Base + Lean, Size * 0.07f, Size * 0.09f, 10, Deep, Tip, Rand(k, Seed), 0.f, 0.15f);
+				// 0.3.4: a rolled rim and a dark throat, so each reads as a hollow tube sponge rather than an open pipe.
+				const FVector3f Up = Lean.GetSafeNormal();
+				const FVector3f Mouth = Base + Lean;
+				Tube(M, Mouth, Mouth + Up * Size * 0.015f, Size * 0.09f, Size * 0.075f, 10, Tip, Tip, Rand(k, Seed), 0.15f, 0.15f);
+				Tube(M, Mouth + Up * Size * 0.015f, Mouth - Up * H * 0.35f, Size * 0.075f, Size * 0.06f, 10, Shade(Deep, 0.5f), Shade(Deep, 0.25f), Rand(k, Seed), 0.15f, 0.1f);
 			}
 			break;
 		}
@@ -1093,9 +1322,16 @@ namespace SeaShapes
 			M = Rock(FVector3f(Size * 0.45f, Size * 0.4f, Size * 0.5f), Seed, 0.18f, 3);
 			for (int32 v = 0; v < M.Num(); ++v)
 			{
+				// 0.3.4: a barrel sponge: the top is pressed down into a deep crater (the dark opening), with a rim round it.
+				const float Up = M.P[v].Z / (Size * 0.5f);
+				const float Crater = FMath::SmoothStep(0.55f, 0.95f, Up);
+				M.P[v].Z -= Crater * Size * 0.55f;
+				M.P[v].X *= 1.f + 0.12f * FMath::SmoothStep(0.3f, 0.6f, Up) * (1.f - Crater);
+				M.P[v].Y *= 1.f + 0.12f * FMath::SmoothStep(0.3f, 0.6f, Up) * (1.f - Crater);
 				M.P[v].Z += Size * 0.25f;
-				// Deeper low down, the colour higher up, the tip colour in the pores' rims.
+				// Deeper low down, the colour higher up, the tip colour in the pores' rims, dark inside the opening.
 				M.C[v] = FMath::Lerp(Grade(FMath::Clamp(M.P[v].Z / (Size * 0.9f), 0.f, 0.5f)), Tip, 0.3f * (1.f + Fbm(M.P[v] / (Size * 0.1f), 2, Seed)));
+				M.C[v] = FMath::Lerp(M.C[v], Shade(Deep, 0.3f), FMath::SmoothStep(0.75f, 0.95f, Up));
 				M.UV[v] = FVector2f(0.f, 0.f);
 			}
 			break;
