@@ -132,16 +132,25 @@ namespace
 	}
 
 	// Shared bits of HLSL: cheap smooth patterns from sines, so no textures are needed yet.
+	// 0.3.1: rock was one uniform lilac crust with a soft plastic sheen, and blotches of lime turf that read as paint
+	// under the blue light. Now warm stone (sandstone to pale limestone, varying from rock to rock and across each one,
+	// pitted and darker in its cracks) shows through patchy pink-to-mauve coralline crust on the faces that look up
+	// or out, green-gold turf on the lit tops and small bright patches of encrusting sponge on the sides. Four octaves
+	// of value noise: rock-sized (about 4.5 m), 0.7 m, 23 cm and 9 cm. Rough and matte (low specular, set with the
+	// material), so it no longer looks like plastic. The coral clumps on top (SeaLayout) cover much of it.
 	const TCHAR* RockCode = TEXT(R"(
 float3 p = Pos / 100.0;
-// Two octaves of value noise on a grid turned off the world axes (as the floor). 0.2.1 used products of sines,
-// which the 0.2.2 close-up tests showed as a regular diamond checker on the reef.
+// Value noise on a grid turned off the world axes (as the floor), turned again for each finer octave. 0.2.1 used
+// products of sines, which the 0.2.2 close-up tests showed as a regular diamond checker on the reef.
 float3x3 turn = float3x3(0.8, 0.36, -0.48, -0.6, 0.48, -0.64, 0.0, 0.8, 0.6);
 float3 pr = mul(turn, p);
-float nz[2];
-[unroll] for (int o = 0; o < 2; o++)
+float nz[4] = { 0.0, 0.0, 0.0, 0.0 };
+[unroll] for (int o = 0; o < 4; o++)
 {
-	float3 q = (o == 0 ? pr * 1.4 : mul(turn, pr) * 4.3) + (o == 0 ? float3(3.1, 7.7, 1.9) : float3(11.3, 2.9, 6.1));
+	float3 q = pr * 0.22 + float3(5.3, 1.1, 8.7);
+	if (o == 1) { q = pr * 1.4 + float3(3.1, 7.7, 1.9); }
+	if (o == 2) { q = mul(turn, pr) * 4.3 + float3(11.3, 2.9, 6.1); }
+	if (o == 3) { q = mul(turn, mul(turn, pr)) * 11.0 + float3(2.3, 9.1, 4.4); }
 	float3 i = floor(q);
 	float3 f = frac(q);
 	f = f * f * (3.0 - 2.0 * f);
@@ -155,27 +164,37 @@ float nz[2];
 	}
 	nz[o] = v;
 }
-float t = saturate(0.7 * nz[0] + 0.3 * nz[1]);
-// 0.3.0: the reef's rock is mostly covered in growth, as on a healthy reef, so it no longer reads as bare grey-green
-// stone. Warm stone shows only in the gaps.
-float3 c = lerp(float3(0.2, 0.15, 0.14), float3(0.42, 0.34, 0.3), t);
+float big = nz[0];
+float mid = nz[1];
+float fine = nz[2];
+float grit = nz[3];
 float up = saturate(Nrm.z * 0.5 + 0.5);
 float depth = max(-p.z, 0.0);
 float shallow = saturate((30.0 - depth) / 20.0);
-// Coralline crust, pink to purple (bluer purple deeper down), over most of the faces that look up or out.
-float crustMask = smoothstep(0.45, 0.7, nz[1] * 0.6 + nz[0] * 0.4 + up * 0.35);
-float3 crust = lerp(float3(0.95, 0.35, 0.6), float3(0.62, 0.3, 0.88), smoothstep(0.35, 0.65, nz[0]));
-crust = lerp(lerp(crust, float3(0.5, 0.3, 0.9), 0.4), crust, shallow);
-// Lime turf on the tops in the shallows, orange to lemon encrusting sponge in patches on the sides.
-float turfMask = smoothstep(0.55, 0.75, nz[1]) * shallow * saturate(Nrm.z);
-float3 turf = float3(0.45, 0.7, 0.2);
-float spongeMask = smoothstep(0.66, 0.8, nz[0]) * (1.0 - 0.5 * up);
-float3 sponge = lerp(float3(1.0, 0.5, 0.12), float3(1.0, 0.85, 0.2), saturate(nz[1] * 1.5 - 0.25));
-c = lerp(c, crust, crustMask * 0.9);
-c = lerp(c, turf, turfMask * 0.8);
-c = lerp(c, sponge, spongeMask * 0.85);
-Rough = 0.85 - 0.2 * crustMask;
-return c;
+// Stone: grey-brown, warm sandstone or pale limestone, pitted.
+float3 stone = lerp(float3(0.42, 0.36, 0.32), float3(0.55, 0.43, 0.3), smoothstep(0.25, 0.6, big));
+stone = lerp(stone, float3(0.68, 0.62, 0.52), smoothstep(0.55, 0.85, big) * 0.8);
+stone *= lerp(0.78, 1.08, mid) * lerp(0.84, 1.06, grit);
+// Cracks and hollows: shade, not colour.
+float crevice = 1.0 - smoothstep(0.12, 0.36, mid * 0.7 + fine * 0.3);
+// Coralline crust: patchy, pink to mauve, on faces that look up or out, with paler crusty rims.
+float crustMask = smoothstep(0.56, 0.72, fine * 0.55 + mid * 0.3 + up * 0.25 + (big - 0.5) * 0.2) * (0.55 + 0.45 * shallow);
+float3 crust = lerp(float3(0.95, 0.45, 0.62), float3(0.78, 0.42, 0.8), smoothstep(0.3, 0.7, big));
+crust = lerp(crust, float3(1.0, 0.68, 0.74), smoothstep(0.6, 0.9, grit) * 0.5);
+// Turf: green-gold fuzz on the lit tops.
+float turfMask = smoothstep(0.5, 0.7, mid * 0.6 + grit * 0.4) * smoothstep(0.6, 0.92, up) * (0.4 + 0.6 * shallow) * (1.0 - crustMask);
+float3 turf = lerp(float3(0.52, 0.56, 0.16), float3(0.72, 0.62, 0.2), grit);
+// Encrusting sponge: small bright patches on the sides, orange, lemon or red from place to place.
+float spongeMask = smoothstep(0.74, 0.84, fine * 0.7 + mid * 0.3) * (1.0 - 0.6 * up) * (1.0 - crustMask);
+float3 sponge = lerp(float3(1.0, 0.5, 0.12), float3(1.0, 0.84, 0.22), smoothstep(0.35, 0.45, big));
+sponge = lerp(sponge, float3(0.95, 0.3, 0.26), smoothstep(0.62, 0.72, big));
+float3 col = stone;
+col = lerp(col, turf, turfMask * 0.85);
+col = lerp(col, crust, crustMask * 0.9);
+col = lerp(col, sponge, spongeMask * 0.9);
+col *= 1.0 - 0.45 * crevice;
+Rough = 0.93 - 0.08 * crustMask;
+return col;
 )");
 
 	// The floor's pattern is smooth 3D value noise: square cells and regular sine products showed as a
@@ -213,10 +232,13 @@ float ripple = sin(phase) * fade;
 // 0.3.0: a little warmer and paler, for the bright shallows of the art spec.
 float3 sand = lerp(float3(0.37, 0.33, 0.24), float3(0.62, 0.57, 0.43), saturate(0.5 + ripple * 0.3 + (n - 0.5) * 0.4 + (nz[1] - 0.5) * 0.2));
 // A gentle ramp: a steep one showed the noise's turned grid as a diamond checker up close (0.2.2 tests).
-// 0.3.0: warmer stone, mostly crusted in pink to purple coralline growth, as on the reef's rocks.
-float3 rock = lerp(float3(0.2, 0.15, 0.14), float3(0.4, 0.32, 0.28), smoothstep(0.05, 0.95, n));
-float3 crust = lerp(float3(0.92, 0.36, 0.6), float3(0.58, 0.3, 0.85), smoothstep(0.35, 0.65, nz[0]));
-rock = lerp(rock, crust, 0.75 * smoothstep(0.4, 0.75, nz[1] + 0.2 * saturate(Nrm.z)));
+// 0.3.1: the same warm stone as the rocks (M_SeaRock), with patches of pink-to-mauve coralline crust and green-gold
+// turf rather than one lilac coat.
+float3 rock = lerp(float3(0.42, 0.36, 0.32), float3(0.6, 0.52, 0.4), smoothstep(0.05, 0.95, n));
+float3 crust = lerp(float3(0.95, 0.45, 0.62), float3(0.78, 0.42, 0.8), smoothstep(0.35, 0.65, nz[0]));
+float3 turf = float3(0.6, 0.6, 0.2);
+rock = lerp(rock, turf, 0.6 * smoothstep(0.55, 0.75, nz[0]) * saturate(Nrm.z) * (1.0 - smoothstep(0.5, 0.7, nz[1])));
+rock = lerp(rock, crust, 0.8 * smoothstep(0.55, 0.78, nz[1] + 0.15 * saturate(Nrm.z)));
 // Noise along the edge where sand meets rock, so it isn't a straight hard line.
 float s = smoothstep(0.2, 0.8, Sand.r + (n - 0.5) * 0.3);
 Rough = lerp(0.8, 0.95, s);
@@ -251,6 +273,8 @@ return o * h * h * 60.0;
 	// 0.3.0: coral, sponges and anemones are painted richer and brighter than their vertex colours, and deeper
 	// down their brighter parts glow a little, as real coral fluoresces green, orange and red against the blue.
 	// Outputs: base colour, and Glow.
+	// 0.3.1: also Sub, the colour of light coming through a thin part (used by the swaying life, whose material is
+	// lit as foliage: anemones, fans and weed glow with the light behind them).
 	const TCHAR* LifeColourCode = TEXT(R"(
 float3 c = Col.rgb;
 float grey = dot(c, float3(0.3, 0.59, 0.11));
@@ -258,6 +282,23 @@ c = saturate(lerp(grey.xxx, c, 1.35) * 1.12);
 float depth = max(-Pos.z / 100.0, 0.0);
 float bright = saturate((max(c.r, max(c.g, c.b)) - 0.5) * 2.0);
 Glow = c * bright * (0.04 + 0.3 * smoothstep(8.0, 30.0, depth));
+Sub = saturate(c * 1.2 + 0.05) * exp(-depth / 38.0);
+return c;
+)");
+
+	// 0.3.1: kelp and weed. In 0.3.0 they showed as near-black silhouettes: dark brown paint, lit only on the side
+	// facing the sun, and seen mostly against the bright water. Now the paint is pushed to a richer, brighter green-gold,
+	// the plants are lit as foliage (light through the leaf: Sub, a yellower green), and they give a little light of
+	// their own, as thin weed glows with the light from above coming through it, fading with depth as the light does.
+	// Outputs: base colour, and Sub and Glow.
+	const TCHAR* PlantColourCode = TEXT(R"(
+float3 c = Col.rgb;
+float grey = dot(c, float3(0.3, 0.59, 0.11));
+c = saturate(lerp(grey.xxx, c, 1.4) * 1.45 + float3(0.03, 0.05, 0.0));
+float depth = max(-Pos.z / 100.0, 0.0);
+float fromAbove = exp(-depth / 38.0);
+Sub = saturate(c * float3(1.15, 1.35, 0.55) + float3(0.08, 0.12, 0.0)) * fromAbove;
+Glow = c * float3(0.95, 1.0, 0.6) * (0.14 + 0.1 * abs(Nrm.z)) * fromAbove;
 return c;
 )");
 
@@ -276,13 +317,50 @@ float ray = sin(t * 0.5 - u * 1.5) * u * u * Amp;
 return float3(0.0, fish * (1.0 - isRay), ray * isRay);
 )");
 
-	// 0.3.0: a brighter, bluer surface seen from below, with a glint where the sun shines through.
+	// The surface seen from below. 0.3.1: 0.3.0's products of sines read as a tiled grid of white blobs, and the surface
+	// stayed bright right down to the horizon, ending in a hard line against the water. Now:
+	// - three layers of value noise at about 5.5 m, 1.8 m and 0.6 m, each on its own turned grid, drifting its own way
+	//   and bent by the layer before, so nothing repeats; bright threads where they cross, like light focused by waves;
+	// - bright only in the window of sky straight overhead (under water the sky shows within about 49 degrees of
+	//   straight up; further out the surface mirrors the water below), easing into the water's colour towards the
+	//   horizon, so there is no line where the surface meets the water;
+	// - the sun's glow where it shines through, at its angle under water (bent from 62 to 69 degrees up).
+	// Rel is this point less the camera's position. Outputs: colour, and Opac.
 	const TCHAR* SurfaceCode = TEXT(R"(
 float2 p = Pos.xy / 100.0;
-float w = sin(p.x * 0.7 + Time * 0.8) * sin(p.y * 0.9 - Time * 0.6) + 0.5 * sin(p.x * 2.3 - p.y * 1.7 + Time * 1.4);
-float b = 0.5 + 0.25 * w;
-float glint = pow(saturate(0.5 + 0.5 * sin(p.x * 3.7 + Time * 1.9) * sin(p.y * 4.1 - Time * 1.6)), 8.0);
-return float3(0.35, 0.74, 1.0) * (1.6 + 2.2 * b) + float3(1.0, 0.98, 0.9) * glint * 2.0;
+float3 v = normalize(Rel);
+float up = saturate(v.z);
+float nz[3] = { 0.0, 0.0, 0.0 };
+[unroll] for (int o = 0; o < 3; o++)
+{
+	float2 q = p;
+	if (o == 0) { q = float2(0.8 * p.x - 0.6 * p.y, 0.6 * p.x + 0.8 * p.y) * 0.18 + float2(0.05, 0.03) * Time; }
+	if (o == 1) { q = float2(0.28 * p.x - 0.96 * p.y, 0.96 * p.x + 0.28 * p.y) * 0.55 + float2(-0.11, 0.07) * Time + nz[0] * 1.3; }
+	if (o == 2) { q = p * 1.7 + float2(0.19, -0.23) * Time + nz[1] * 0.9; }
+	float2 i = floor(q);
+	float2 f = frac(q);
+	f = f * f * (3.0 - 2.0 * f);
+	float a = frac(sin(dot(i, float2(127.1, 311.7))) * 43758.5453);
+	float b = frac(sin(dot(i + float2(1.0, 0.0), float2(127.1, 311.7))) * 43758.5453);
+	float c = frac(sin(dot(i + float2(0.0, 1.0), float2(127.1, 311.7))) * 43758.5453);
+	float d = frac(sin(dot(i + float2(1.0, 1.0), float2(127.1, 311.7))) * 43758.5453);
+	nz[o] = lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y);
+}
+float swell = nz[0] * 0.5 + nz[1] * 0.33 + nz[2] * 0.17;
+float threads = pow(saturate(1.0 - abs(nz[1] - nz[2]) * 3.0), 5.0) * saturate(swell * 1.6 - 0.2);
+// Fine detail fades towards the horizon, before it shrinks to a shimmer.
+float detail = smoothstep(0.08, 0.5, up);
+float window = smoothstep(0.42, 0.8, up);
+float3 water = float3(0.1, 0.4, 0.74);
+float3 sky = float3(0.55, 0.86, 1.0) * (2.2 + 1.6 * up) * (0.75 + 0.5 * lerp(0.5, swell, detail));
+sky += float3(0.85, 0.97, 1.0) * threads * detail * 2.4;
+float3 toSun = float3(-0.121, -0.332, 0.935);
+float sunAt = saturate(dot(v, toSun));
+sky += float3(1.0, 0.97, 0.88) * (pow(sunAt, 80.0) * 6.0 + pow(sunAt, 10.0) * 0.8);
+// Outside the window, the surface is a dim mirror of the water, still moving a little.
+float3 mirror = water * (0.85 + 0.3 * lerp(0.5, swell, detail)) * lerp(1.0, 1.6, smoothstep(0.1, 0.42, up));
+Opac = lerp(1.0, 0.9, window);
+return lerp(mirror, sky, window);
 )");
 
 	// The sun's light function: moving caustics on the sand and reef, and broad bands of brighter light. 0.3.0: each
@@ -661,15 +739,48 @@ return float3(0.0, wave + flutter, 0.0);
 		return M;
 	}
 
-	/** Coral and the like: painted from vertex colour by LifeColourCode (richer, with a glow), swaying by SwayCode. */
+	/**
+	 * Coral and the like: painted from vertex colour by LifeColourCode (richer, with a glow), swaying by SwayCode.
+	 * 0.3.1: with no SwayCode (hard coral) the material moves no vertices, so Nanite draws it the fast way and its
+	 * shadows can be kept from one frame to the next.
+	 */
 	UMaterial* LifeMaterial(const FString& Name, const TCHAR* SwayCode, float Roughness)
 	{
 		UMaterial* M = FreshMaterial(Name);
 		M->TwoSided = true;
 		UMaterialExpressionCustom* Paint = Custom(M, LifeColourCode, CMOT_Float3,
 			{ FPin(TEXT("Col"), Node<UMaterialExpressionVertexColor>(M, -900, -200)), FPin(TEXT("Pos"), WorldPos(M, false)) },
-			{ TPair<FString, ECustomMaterialOutputType>(TEXT("Glow"), CMOT_Float3) }, -200);
+			{ TPair<FString, ECustomMaterialOutputType>(TEXT("Glow"), CMOT_Float3), TPair<FString, ECustomMaterialOutputType>(TEXT("Sub"), CMOT_Float3) }, -200);
 		UMaterialEditingLibrary::ConnectMaterialProperty(Paint, TEXT(""), MP_BaseColor);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Paint, TEXT("Glow"), MP_EmissiveColor);
+		if (SwayCode)
+		{
+			// 0.3.1: what sways is thin (anemone arms, fans, weed), so it is lit as foliage: light shows through it.
+			M->SetShadingModel(MSM_TwoSidedFoliage);
+			UMaterialEditingLibrary::ConnectMaterialProperty(Paint, TEXT("Sub"), MP_SubsurfaceColor);
+		}
+		UMaterialEditingLibrary::ConnectMaterialProperty(Const(M, Roughness, 0), TEXT(""), MP_Roughness);
+		if (SwayCode)
+		{
+			UMaterialExpressionCustom* Sway = Custom(M, SwayCode, CMOT_Float3,
+				{ FPin(TEXT("Time"), Node<UMaterialExpressionTime>(M, -900, 300)), FPin(TEXT("UV"), Node<UMaterialExpressionTextureCoordinate>(M, -900, 400)), FPin(TEXT("Pos"), WorldPos(M, true)) }, {}, 300);
+			UMaterialEditingLibrary::ConnectMaterialProperty(Sway, TEXT(""), MP_WorldPositionOffset);
+		}
+		return M;
+	}
+
+	/** 0.3.1: kelp: painted green-gold by PlantColourCode, lit as foliage, swaying by SwayCode. */
+	UMaterial* PlantMaterial(const FString& Name, const TCHAR* SwayCode, float Roughness)
+	{
+		UMaterial* M = FreshMaterial(Name);
+		M->TwoSided = true;
+		M->SetShadingModel(MSM_TwoSidedFoliage);
+		UMaterialExpressionCustom* Paint = Custom(M, PlantColourCode, CMOT_Float3,
+			{ FPin(TEXT("Col"), Node<UMaterialExpressionVertexColor>(M, -900, -200)), FPin(TEXT("Pos"), WorldPos(M, false)),
+			  FPin(TEXT("Nrm"), Node<UMaterialExpressionVertexNormalWS>(M, -900, -100)) },
+			{ TPair<FString, ECustomMaterialOutputType>(TEXT("Sub"), CMOT_Float3), TPair<FString, ECustomMaterialOutputType>(TEXT("Glow"), CMOT_Float3) }, -200);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Paint, TEXT(""), MP_BaseColor);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Paint, TEXT("Sub"), MP_SubsurfaceColor);
 		UMaterialEditingLibrary::ConnectMaterialProperty(Paint, TEXT("Glow"), MP_EmissiveColor);
 		UMaterialEditingLibrary::ConnectMaterialProperty(Const(M, Roughness, 0), TEXT(""), MP_Roughness);
 		UMaterialExpressionCustom* Sway = Custom(M, SwayCode, CMOT_Float3,
@@ -688,6 +799,8 @@ return float3(0.0, wave + flutter, 0.0);
 		}
 		{
 			UMaterial* M = PatternMaterial(TEXT("M_SeaRock"), RockCode, false, nullptr);
+			// 0.3.1: matte, not plastic (Unreal's default specular is 0.5).
+			UMaterialEditingLibrary::ConnectMaterialProperty(Const(M, 0.3f, 300), TEXT(""), MP_Specular);
 			Finish(M);
 			Out.Add(ESeaSurface::Rock, M);
 		}
@@ -697,7 +810,7 @@ return float3(0.0, wave + flutter, 0.0);
 			Out.Add(ESeaSurface::Wreck, M);
 		}
 		{
-			UMaterial* M = PaintedMaterial(TEXT("M_SeaKelp"), KelpSwayCode, 0.55f);
+			UMaterial* M = PlantMaterial(TEXT("M_SeaKelp"), KelpSwayCode, 0.6f);
 			Finish(M);
 			Out.Add(ESeaSurface::Kelp, M);
 		}
@@ -705,6 +818,12 @@ return float3(0.0, wave + flutter, 0.0);
 			UMaterial* M = LifeMaterial(TEXT("M_SeaLife"), LifeSwayCode, 0.55f);
 			Finish(M);
 			Out.Add(ESeaSurface::Life, M);
+		}
+		{
+			// 0.3.1: hard coral, sponges and urchins: the same paint, standing still.
+			UMaterial* M = LifeMaterial(TEXT("M_SeaCoral"), nullptr, 0.6f);
+			Finish(M);
+			Out.Add(ESeaSurface::Coral, M);
 		}
 		{
 			// Fish: painted by vertex colour, tails beating by per-fish data (0 beat rate, 1 phase, 2 size of beat).
@@ -780,9 +899,13 @@ return float3(0.0, wave + flutter, 0.0);
 			M->SetShadingModel(MSM_Unlit);
 			M->TwoSided = true;
 			M->bUsedWithNanite = false;
-			UMaterialExpressionCustom* C = Custom(M, SurfaceCode, CMOT_Float3, { FPin(TEXT("Pos"), WorldPos(M, false)), FPin(TEXT("Time"), Node<UMaterialExpressionTime>(M, -900, 300)) });
+			UMaterialExpressionWorldPosition* Rel = Node<UMaterialExpressionWorldPosition>(M, -900, 500);
+			Rel->WorldPositionShaderOffset = WPT_CameraRelative;
+			UMaterialExpressionCustom* C = Custom(M, SurfaceCode, CMOT_Float3,
+				{ FPin(TEXT("Pos"), WorldPos(M, false)), FPin(TEXT("Time"), Node<UMaterialExpressionTime>(M, -900, 300)), FPin(TEXT("Rel"), Rel) },
+				{ TPair<FString, ECustomMaterialOutputType>(TEXT("Opac"), CMOT_Float1) });
 			UMaterialEditingLibrary::ConnectMaterialProperty(C, TEXT(""), MP_EmissiveColor);
-			UMaterialEditingLibrary::ConnectMaterialProperty(Const(M, 0.85f, 200), TEXT(""), MP_Opacity);
+			UMaterialEditingLibrary::ConnectMaterialProperty(C, TEXT("Opac"), MP_Opacity);
 			Finish(M);
 		}
 		{

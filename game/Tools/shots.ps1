@@ -5,9 +5,9 @@
 param([string[]]$Only = @())
 $spots = [ordered]@{
     start   = @('0,-60,-3', 90, -5)       # where a swimmer starts: sand shallows, looking out to sea
-    kelp    = @('-64,-30,-8', 180, -5)    # the western kelp line in the lagoon
+    kelp    = @('-64,-30,-8', 180, -5)    # the eastern kelp line in the lagoon (-x is east; see sea.json)
     lagoon  = @('-45,-12,-11', 90, -5)    # the small arch in the lagoon
-    cave    = @('71,-55,-5', 90, -8)      # the mouth of the swim-through at the east point
+    cave    = @('71,-55,-5', 90, -8)      # the mouth of the swim-through at the west point
     arch    = @('28,41,-12', 90, -5)      # the arch outside the reef
     wreck   = @('-30,55,-15', 90, -22)    # the scow on the outer slope, from 3 m above the sand 20 m up-slope
     sharks  = @('5,52,-15', 90, -3)       # the outer slope, where the reef sharks patrol

@@ -41,6 +41,14 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Player")
 	FString Species = TEXT("reef_snapper");
 
+	/**
+	 * 0.3.1: which detailed fish (HeroFish.h) the player looks like: 0 the test fish, 1 Goldline, 2 Emberband,
+	 * 3 Duskfin, 4 Limelace; -1 keeps the plain fish of Species. Its size and speed still come from Species.
+	 * -FTPlayerFish=N overrides it for a run.
+	 */
+	UPROPERTY(Config, EditAnywhere, Category = "Player")
+	int32 PlayerFish = 1;
+
 	UPROPERTY(Config, EditAnywhere, Category = "Player")
 	float MouseSensitivity = 1.f;
 

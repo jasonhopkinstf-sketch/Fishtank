@@ -38,6 +38,8 @@ public:
 	ASeaCrawlers* GetCrawlers() const;
 	/** 0.3.0: the glass-bottom boat (null when switched off with -FTOff=boat). */
 	AGlassBoat* GetBoat() const;
+	/** 0.3.1: -FTMap, for screenshots: start with the big map open (with -FTShot, add -FTHud so it is drawn). */
+	bool StartsWithBigMap() const { return bStartMap; }
 
 private:
 	void SpawnWater();
@@ -82,6 +84,7 @@ private:
 	// trip to that spot as if it was picked on the big map. With -FTCam the trip starts from the -FTCam spot.
 	int32 StartView = -1;
 	bool bStartBoat = false;
+	bool bStartMap = false; // 0.3.1: -FTMap
 	bool bStartMapGo = false;
 	FVector2D StartMapGo = FVector2D::ZeroVector; // cm
 	bool bStartDone = false;
@@ -89,6 +92,7 @@ private:
 	// -FTOff=fog,volfog,sky,fill,caustics,dome,surface,lumen,post,fixedexposure (any of them, comma-separated).
 	// 0.2.2 adds player,playershadow,floorshadow,rockshadow,kelp,coral,wreck for the shadow tests; 0.2.4 floorfix (the seabed
 	// casts its shadow again: floorshadow is now always on) and crawlers (the crabs, crayfish, octopus and sea stars that move).
+	// 0.3.1 smrtfix: the virtual shadow maps extend steep surfaces again (Unreal's default), for the rock shadow test.
 	TSet<FString> Off;
 	/** 0.2.1 frame-rate tests: console settings from -FTCvars="name=value;name=value", applied at start. */
 	TArray<TPair<FString, FString>> TestCvars;

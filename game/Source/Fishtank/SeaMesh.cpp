@@ -416,8 +416,9 @@ namespace SeaShapes
 	{
 		FSeaMesh M;
 		const float Total = Height * 1.8f;
-		const FLinearColor Stalk(0.30f, 0.22f, 0.10f);
-		const FLinearColor Leaf = FLinearColor(0.42f, 0.33f, 0.12f) * (0.85f + 0.3f * Rand(1, Seed));
+		// 0.3.1: olive-green and gold rather than dark brown, which read as black against the bright water.
+		const FLinearColor Stalk(0.42f, 0.36f, 0.12f);
+		const FLinearColor Leaf = FLinearColor(0.5f, 0.58f, 0.16f) * (0.85f + 0.3f * Rand(1, Seed));
 		// The stalk: two thin crossing strips, so it reads from every side.
 		for (int32 k = 0; k < 2; ++k)
 		{
@@ -929,7 +930,8 @@ namespace SeaShapes
 		}
 		case ECoral::Brain:
 		{
-			M = Rock(FVector3f(Size * 0.5f, Size * 0.5f, Size * 0.36f), Seed, 0.06f, 4);
+			// 0.3.1: smaller brains are cut less finely (1,280 triangles rather than 5,120).
+			M = Rock(FVector3f(Size * 0.5f, Size * 0.5f, Size * 0.36f), Seed, 0.06f, Size >= 120.f ? 4 : 3);
 			for (int32 v = 0; v < M.Num(); ++v)
 			{
 				// Winding grooves.

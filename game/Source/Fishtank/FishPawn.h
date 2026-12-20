@@ -7,6 +7,7 @@
 class UCameraComponent;
 class UFloatingPawnMovement;
 class UInstancedStaticMeshComponent;
+class UStaticMeshComponent;
 class USphereComponent;
 class USpringArmComponent;
 class UStaticMesh;
@@ -33,6 +34,12 @@ public:
 	void SetWindowed(bool bWindowed);
 
 	void SetBody(UStaticMesh* Mesh, UMaterialInterface* Material, float Length, float Speed, float WiggleRate);
+	/**
+	 * 0.3.1: swim as a detailed fish (HeroFish.h) in place of the plain one: its body and fins, built MeshLength
+	 * long, are scaled to the length SetBody gave, so the fish's size, speed, collision and camera stay as they were.
+	 * The swim wave is the hero materials' own. Call after SetBody.
+	 */
+	void SetHeroBody(UStaticMesh* BodyMesh, UMaterialInterface* BodyMaterial, UStaticMesh* FinMesh, UMaterialInterface* FinMaterial, float MeshLength);
 	/** Where the player may swim (cm). */
 	void SetBounds(const FBox& InBounds) { Bounds = InBounds; }
 	/** For screenshots: put the camera here and hold it. */
@@ -59,9 +66,9 @@ public:
 	static const TCHAR* ViewName(int32 Index);
 
 	/**
-	 * 0.3.0 glass-bottom boat. Near the surface under or beside it you can board (E, or the HUD's tap); aboard, the
-	 * camera is in the boat looking down through its glass floor, the mouse, arrow keys or right stick look round,
-	 * and E (or the Leave boat tap) drops you back into the water under it.
+	 * 0.3.0 glass-bottom boat. Near the surface under or beside it you can board (B since 0.3.1, or the HUD's tap);
+	 * aboard, the camera is in the boat looking down through its glass floor, the mouse, arrow keys or right stick
+	 * look round, and B (or the Leave boat tap) drops you back into the water under it.
 	 */
 	bool CanBoard() const { return bNearBoat; }
 	bool IsAboard() const;
@@ -91,6 +98,13 @@ private:
 
 	UPROPERTY(VisibleAnywhere)
 	TObjectPtr<UInstancedStaticMeshComponent> Look;
+
+	/** 0.3.1: the detailed fish's body and fins (empty until SetHeroBody). They turn with Look. */
+	UPROPERTY(VisibleAnywhere)
+	TObjectPtr<UStaticMeshComponent> HeroBody;
+
+	UPROPERTY(VisibleAnywhere)
+	TObjectPtr<UStaticMeshComponent> HeroFins;
 
 	UPROPERTY(VisibleAnywhere)
 	TObjectPtr<USpringArmComponent> Arm;
