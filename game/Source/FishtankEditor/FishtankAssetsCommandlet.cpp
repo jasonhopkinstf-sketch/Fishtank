@@ -989,6 +989,12 @@ return float3(0.0, wave + flutter, 0.0);
 			// 0.3.0 glass-bottom boat (GlassBoat.h): the hull, painted by its vertex colours and still (no sway).
 			UMaterial* M = PaintedMaterial(TEXT("M_SeaBoat"), nullptr, 0.6f);
 			M->bUsedWithNanite = false;
+			// 0.3.3: from below, the hull's bottom faces away from the sun and showed as a dark slab against the bright
+			// surface. Faces that look down now give back some of their own paint, as the bright sand's light would
+			// (a painted hull, not a silhouette).
+			UMaterialExpressionCustom* Lift = Custom(M, TEXT("return Col.rgb * saturate(-Nrm.z) * 1.2;"), CMOT_Float3,
+				{ FPin(TEXT("Col"), Node<UMaterialExpressionVertexColor>(M, -900, 600)), FPin(TEXT("Nrm"), Node<UMaterialExpressionVertexNormalWS>(M, -900, 700)) }, {}, 600);
+			UMaterialEditingLibrary::ConnectMaterialProperty(Lift, TEXT(""), MP_EmissiveColor);
 			Finish(M);
 		}
 		{

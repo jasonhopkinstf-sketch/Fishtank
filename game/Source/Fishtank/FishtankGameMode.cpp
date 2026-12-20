@@ -430,7 +430,8 @@ void AFishtankGameMode::SpawnWater()
 		// How wide the sun is, which sets how soft its shadows are. 0.1.x used 4 degrees for soft underwater
 		// shadows, but the 0.2.2 tests showed dark saw-edged patches on open sand that went away only with
 		// the virtual shadow maps off: their ray-marched soft shadows search a wider cone the wider the sun,
-		// and on the bumpy floor that cone finds the floor itself. 1 degree (0.5 is the real sun).
+		// and on the bumpy floor that cone finds the floor itself. 1 degree (0.5 is the real sun). 0.3.3: 2.5
+		// degrees, for soft underwater shadows again: the seabed has cast no shadow since 0.2.4 (see SunAngle).
 		L->LightSourceAngle = SunAngle;
 		// Two directional lights compete for forward shading (Unreal warns on screen); the sun takes priority over
 		// the fill. Set by name, so this compiles whether or not the property is public in this engine version.
