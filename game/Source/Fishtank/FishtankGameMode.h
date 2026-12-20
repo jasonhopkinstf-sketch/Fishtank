@@ -89,6 +89,7 @@ private:
 	// -FTOff=fog,volfog,sky,fill,caustics,dome,surface,lumen,post,fixedexposure (any of them, comma-separated).
 	// 0.2.2 adds player,playershadow,floorshadow,rockshadow,kelp,coral,wreck for the shadow tests; 0.2.4 floorfix (the seabed
 	// casts its shadow again: floorshadow is now always on) and crawlers (the crabs, crayfish, octopus and sea stars that move).
+	// 0.3.1 smrtfix: the virtual shadow maps extend steep surfaces again (Unreal's default), for the rock shadow test.
 	TSet<FString> Off;
 	/** 0.2.1 frame-rate tests: console settings from -FTCvars="name=value;name=value", applied at start. */
 	TArray<TPair<FString, FString>> TestCvars;

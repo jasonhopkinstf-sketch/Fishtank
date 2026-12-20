@@ -233,6 +233,25 @@ void AFishtankGameMode::StartPlay()
 			UE_LOG(LogFishtank, Warning, TEXT("No setting called %s"), Q[0]);
 		}
 	}
+	// 0.3.1: the hard, square-edged rock shadows (and 0.2.2's saw-edged patches where the seabed shadowed itself).
+	// What fits every test so far: they come only with the virtual shadow maps (0.2.2: gone with them off), not from
+	// the sun's width (0.2.2: 0.5, 1 and 4 degrees alike) or Nanite's shadow detail (0.2.3: r.Shadow.NaniteLODBias 0
+	// changed nothing). The virtual shadow maps soften shadows by marching rays through the shadow map, and where a
+	// ray passes behind a steep surface they guess what is there by extending that surface's slope as a flat plane
+	// (up to 5 to 1 by default). On rock sides that face along the sun, that plane runs out past the rock and casts a
+	// shadow bigger than the rock with straight edges; on bumpy sand it lands on the next bump. This stops the
+	// extension; the shadows stay soft-edged. -FTOff=smrtfix leaves Unreal's default, for comparison.
+	if (!IsOff(TEXT("smrtfix")))
+	{
+		if (IConsoleVariable* V = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Shadow.Virtual.SMRT.ExtrapolateMaxSlopeDirectional")))
+		{
+			V->Set(TEXT("0"), ECVF_SetByGameSetting);
+		}
+		else
+		{
+			UE_LOG(LogFishtank, Warning, TEXT("No setting called r.Shadow.Virtual.SMRT.ExtrapolateMaxSlopeDirectional"));
+		}
+	}
 	for (const TPair<FString, FString>& C : TestCvars)
 	{
 		if (IConsoleVariable* V = IConsoleManager::Get().FindConsoleVariable(*C.Key))
@@ -665,6 +684,7 @@ void AFishtankGameMode::WriteSettingsNote() const
 		TEXT("r.Lumen.HardwareRayTracing"), TEXT("r.RayTracing"), TEXT("r.Substrate"), TEXT("r.LightFunctionQuality"),
 		TEXT("r.VolumetricFog.LightFunction"), TEXT("r.SkyLight.RealTimeReflectionCapture.TimeSlice"), TEXT("r.Lumen.ScreenProbeGather"),
 		TEXT("r.Lumen.TranslucencyVolume.Enable"), TEXT("r.Lumen.ScreenProbeGather.DownsampleFactor"),
+		TEXT("r.Shadow.Virtual.SMRT.ExtrapolateMaxSlopeDirectional"), TEXT("r.Shadow.Virtual.SMRT.RayCountDirectional"),
 	};
 	FString Note = FString::Printf(TEXT("build=%s editor=%d rhi=%s featurelevel=%d off=%s\n"),
 #if UE_BUILD_SHIPPING
