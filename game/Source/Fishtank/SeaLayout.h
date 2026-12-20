@@ -83,6 +83,11 @@ public:
 	/** Reads Content/Layout/sea.json from the project (or the packaged game). */
 	bool LoadDefault(FString& OutError);
 	static FString DefaultPath();
+	/**
+	 * 0.3.0: a phone draws one coral in every this many. BuildPieces puts those in the Coral_NN pieces and the rest in
+	 * CoralMore_NN pieces, which ASeaWorld leaves out on a phone.
+	 */
+	static constexpr int32 PhoneCoralKeep = 3;
 
 	/** The sand and rock under the water at X, Y (no rocks on top): Z in cm, negative below the surface. */
 	float SeabedZ(float X, float Y) const;
@@ -93,6 +98,11 @@ public:
 	 * pieces (to find meshes that the editor already built).
 	 */
 	TArray<FSeaPiece> BuildPieces(bool bWithGeometry = true) const;
+	/**
+	 * 0.3.0: Count spots on the reef for extra coral (ASeaWorld::AddScannedCoral), shared out among the layout's coral
+	 * features (weed left out) by each one's count, keeping clear of what each avoids. X, Y and the ground's Z, in cm.
+	 */
+	TArray<FVector> CoralSpots(int32 Count, int32 Seed) const;
 	/** Meshes for each species, nose along +X. */
 	FSeaMesh BuildSpecies(const FSeaSpecies& Species) const;
 

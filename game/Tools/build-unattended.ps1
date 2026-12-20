@@ -14,6 +14,10 @@ $build = $LASTEXITCODE
 "build exit=$build"
 Select-String -Path build-log.txt -Pattern 'error|warning C|Result:|Total execution' | Select-Object -First 60 | ForEach-Object { $_.Line }
 if ($build -ne 0) { exit 1 }
+# Start the generated assets from empty, so pieces made by another branch's build can't be packed into this one
+# (0.2.7's release first packed the test fish's leftover assets this way).
+$gen = Join-Path $game 'Content\Fishtank\Generated'
+if (Test-Path $gen) { Remove-Item -Recurse -Force $gen; 'cleared Content\Fishtank\Generated' }
 & "$Engine\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" "$game\Fishtank.uproject" -run=FishtankAssets -unattended -nopause -nosplash -stdout > assets-log.txt 2>&1
 $assets = $LASTEXITCODE
 "assets exit=$assets"

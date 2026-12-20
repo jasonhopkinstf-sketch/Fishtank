@@ -26,3 +26,7 @@ game/shots/
 # Android signing keys stay off GitHub
 *.jks
 *.keystore
+# Fab / Megascans assets: licensed for use in the packed game only, never kept in this public repo
+game/Content/Megascans/
+game/Content/Fab/
+game/Content/MSPresets/

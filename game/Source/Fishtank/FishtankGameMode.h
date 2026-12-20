@@ -8,6 +8,8 @@
 class AFishPawn;
 class ASeaLife;
 class ASeaCrawlers;
+class AHeroFish;
+class AGlassBoat;
 class APostProcessVolume;
 class UDirectionalLightComponent;
 class UExponentialHeightFogComponent;
@@ -31,6 +33,11 @@ public:
 	const FSeaLayout* GetLayout() const { return bLayoutOk ? &Layout : nullptr; }
 	/** True while the game is only taking a screenshot (nothing is drawn over the picture). */
 	bool IsTakingShot() const { return !ShotPath.IsEmpty() && !bShotHud; }
+	/** 0.3.0, for the map's markers: the fish and the bottom life (either may be null when switched off). */
+	ASeaLife* GetLife() const;
+	ASeaCrawlers* GetCrawlers() const;
+	/** 0.3.0: the glass-bottom boat (null when switched off with -FTOff=boat). */
+	AGlassBoat* GetBoat() const;
 
 private:
 	void SpawnWater();
@@ -38,6 +45,8 @@ private:
 	void HideSeaPartsForTest(AActor* Sea) const;
 	/** Light from the water around dims with depth: set from how deep the camera is. */
 	void SetDepthLight();
+	/** 0.3.0: once the player's fish is in, the -FTView, -FTBoat and -FTMapGo test switches. */
+	void ApplyStartSwitches();
 	/** With a screenshot, writes the render settings beside it, so a packaged run can be compared with the editor's. */
 	void WriteSettingsNote() const;
 
@@ -53,6 +62,11 @@ private:
 	TObjectPtr<ASeaLife> Life;
 	UPROPERTY()
 	TObjectPtr<ASeaCrawlers> Crawlers; // 0.2.4
+	UPROPERTY()
+	TObjectPtr<AGlassBoat> Boat; // 0.3.0
+	/** -FTHero: the detail test fish, held side-on in front of the camera (see HeroFish.h). */
+	UPROPERTY()
+	TObjectPtr<AHeroFish> Hero;
 
 	FSeaLayout Layout;
 	bool bLayoutOk = false;
@@ -63,6 +77,14 @@ private:
 	FRotator ShotView = FRotator::ZeroRotator;
 	bool bShotCam = false;
 	bool bShotHud = false; // -FTHud: keep the controls and map in the screenshot (0.2.0)
+	// 0.3.0, for screenshots of the new round: -FTView=N starts in camera view N (0 behind, 1 close behind, 2 side-on,
+	// 3 slow orbit), -FTBoat starts aboard the glass-bottom boat, and -FTMapGo=x,y (metres, as in sea.json) starts a
+	// trip to that spot as if it was picked on the big map. With -FTCam the trip starts from the -FTCam spot.
+	int32 StartView = -1;
+	bool bStartBoat = false;
+	bool bStartMapGo = false;
+	FVector2D StartMapGo = FVector2D::ZeroVector; // cm
+	bool bStartDone = false;
 	// 0.1.9: parts of the water's look switched off for a test shot, to find which part looks different once packaged:
 	// -FTOff=fog,volfog,sky,fill,caustics,dome,surface,lumen,post,fixedexposure (any of them, comma-separated).
 	// 0.2.2 adds player,playershadow,floorshadow,rockshadow,kelp,coral,wreck for the shadow tests; 0.2.4 floorfix (the seabed

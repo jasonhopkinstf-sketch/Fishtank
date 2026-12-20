@@ -5,11 +5,16 @@
 #include "Engine/Font.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
+#include "FishPawn.h"
 #include "FishtankGameMode.h"
+#include "GlassBoat.h"
+#include "Framework/Application/SlateApplication.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "InputCoreTypes.h"
 #include "SeaLayout.h"
+#include "SeaLife.h"
+#include "SeaCrawlers.h"
 #include "FishtankSettings.h"
 
 namespace
@@ -17,10 +22,22 @@ namespace
 	const FLinearColor Panel(0.f, 0.02f, 0.04f, 0.55f);
 	const FLinearColor Ink(0.9f, 0.97f, 1.f, 1.f);
 	const FLinearColor Soft(0.65f, 0.8f, 0.85f, 1.f);
+	// 0.3.0: the map's markers. A dark edge goes under each so it shows on pale sand as well as deep water.
+	const FLinearColor MarkEdge(0.f, 0.f, 0.f, 0.7f);
+	const FLinearColor SchoolColour(1.f, 0.85f, 0.15f, 1.f);
+	const FLinearColor OctopusColour(0.95f, 0.4f, 0.9f, 1.f);
+	const FLinearColor SharkColour(0.95f, 0.97f, 1.f, 1.f);
+	const FLinearColor BoatColour(0.35f, 0.95f, 1.f, 1.f);
+	const FLinearColor TargetColour(0.35f, 1.f, 0.45f, 1.f);
+
+	const AFishtankGameMode* ModeOf(const UWorld* World)
+	{
+		return World ? World->GetAuthGameMode<AFishtankGameMode>() : nullptr;
+	}
 
 	const FSeaLayout* LayoutOf(const UWorld* World)
 	{
-		const AFishtankGameMode* Mode = World ? World->GetAuthGameMode<AFishtankGameMode>() : nullptr;
+		const AFishtankGameMode* Mode = ModeOf(World);
 		return Mode ? Mode->GetLayout() : nullptr;
 	}
 
@@ -39,6 +56,7 @@ AFishtankHUD::AFishtankHUD()
 void AFishtankHUD::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	const bool bPhone = FishtankPhone::IsPhone();
 	if (PlayerOwner)
 	{
 		if (PlayerOwner->WasInputKeyJustPressed(EKeys::H))
@@ -53,10 +71,50 @@ void AFishtankHUD::Tick(float DeltaSeconds)
 		{
 			bShowFps = !bShowFps;
 		}
+		// 0.3.0: a click on the big map picks a spot to swim to; a click off it puts the map away.
+		if (!bPhone && bBigMap && PlayerOwner->WasInputKeyJustPressed(EKeys::LeftMouseButton))
+		{
+			float Mx = 0.f, My = 0.f;
+			if (PlayerOwner->GetMousePosition(Mx, My))
+			{
+				const FVector2D At(Mx, My);
+				if (BigMapBox.bIsValid && BigMapBox.IsInside(At))
+				{
+					PickSpot(At);
+				}
+				else
+				{
+					bBigMap = false;
+				}
+			}
+		}
+		// 0.3.0: on a PC the mouse pointer shows while the big map is open, so a spot can be clicked, and goes
+		// away again with the map, so the mouse turns the fish as before.
+		if (!bPhone && bBigMap != bMapPointer)
+		{
+			bMapPointer = bBigMap;
+			PlayerOwner->bShowMouseCursor = bBigMap;
+			if (bBigMap)
+			{
+				FInputModeGameAndUI Mode;
+				Mode.SetHideCursorDuringCapture(false);
+				Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+				PlayerOwner->SetInputMode(Mode);
+			}
+			else
+			{
+				PlayerOwner->SetInputMode(FInputModeGameOnly());
+				if (FSlateApplication::IsInitialized())
+				{
+					FSlateApplication::Get().SetAllUserFocusToGameViewport();
+				}
+			}
+		}
 	}
 	// 0.2.7: on a phone there are no keys, so a tap does it: on the small map for the big map (and anywhere to put
-	// it away), on the help box to hide it, and on the hint to bring it back.
-	if (PlayerOwner && FishtankPhone::IsPhone())
+	// it away), on the help box to hide it, and on the hint to bring it back. 0.3.0: a tap on the big map picks a
+	// spot to swim to (the map stays open to watch the trip); a tap off it puts it away.
+	if (PlayerOwner && bPhone)
 	{
 		float Tx = 0.f, Ty = 0.f;
 		bool bDown = false;
@@ -64,13 +122,33 @@ void AFishtankHUD::Tick(float DeltaSeconds)
 		if (bDown && !bTouchWasDown)
 		{
 			const FVector2D At(Tx, Ty);
+			AFishPawn* Fish = Cast<AFishPawn>(PlayerOwner->GetPawn());
 			if (bBigMap)
 			{
-				bBigMap = false;
+				if (BigMapBox.bIsValid && BigMapBox.IsInside(At))
+				{
+					PickSpot(At);
+				}
+				else
+				{
+					bBigMap = false;
+				}
+			}
+			else if (Fish && Fish->IsAboard() && LeaveBox.bIsValid && LeaveBox.IsInside(At))
+			{
+				Fish->LeaveBoat();
+			}
+			else if (Fish && Fish->CanBoard() && BoardBox.bIsValid && BoardBox.IsInside(At))
+			{
+				Fish->BoardBoat();
 			}
 			else if (MapBox.bIsValid && MapBox.IsInside(At))
 			{
 				bBigMap = true;
+			}
+			else if (Fish && !Fish->IsAboard() && ViewBox.bIsValid && ViewBox.IsInside(At))
+			{
+				Fish->NextView();
 			}
 			else if (HelpBox.bIsValid && HelpBox.IsInside(At))
 			{
@@ -79,7 +157,31 @@ void AFishtankHUD::Tick(float DeltaSeconds)
 		}
 		bTouchWasDown = bDown;
 	}
+	// 0.3.0: when the camera view changes (V, the View tap, or -FTView), its name shows for 2 seconds.
+	if (const AFishPawn* Fish = PlayerOwner ? Cast<AFishPawn>(PlayerOwner->GetPawn()) : nullptr)
+	{
+		if (Fish->GetView() != ShownView)
+		{
+			ShownView = Fish->GetView();
+			ViewNameTime = 2.f;
+		}
+	}
+	ViewNameTime = FMath::Max(0.f, ViewNameTime - DeltaSeconds);
 	SmoothDt = FMath::Lerp(SmoothDt, FMath::Max(DeltaSeconds, 0.0001f), 0.05f);
+}
+
+void AFishtankHUD::PickSpot(const FVector2D& Screen)
+{
+	AFishPawn* Fish = PlayerOwner ? Cast<AFishPawn>(PlayerOwner->GetPawn()) : nullptr;
+	const FVector2D Box = BigMapBox.GetSize();
+	if (!Fish || Box.X <= 0.0 || Box.Y <= 0.0)
+	{
+		return;
+	}
+	// The map drawn backwards (see DrawMap's ToScreen): from the picture to the sea.
+	const FVector2D Span = MapArea.GetSize();
+	const FVector2D Spot(MapArea.Max.X - (Screen.X - BigMapBox.Min.X) / Box.X * Span.X, MapArea.Max.Y - (Screen.Y - BigMapBox.Min.Y) / Box.Y * Span.Y);
+	Fish->TravelTo(Spot);
 }
 
 void AFishtankHUD::DrawHUD()
@@ -100,8 +202,11 @@ void AFishtankHUD::DrawHUD()
 		}
 		if (bBigMap)
 		{
-			const float Size = Canvas->ClipY * 0.8f;
-			DrawMap(*Layout, (Canvas->ClipX - Size) * 0.5f, (Canvas->ClipY - Size) * 0.5f, Size, true);
+			// 0.3.0: a little smaller on a phone, to keep clear of the thumb sticks in the bottom corners.
+			const float Size = Canvas->ClipY * (bPhone ? 0.72f : 0.8f);
+			const float Bx = (Canvas->ClipX - Size) * 0.5f, By = (Canvas->ClipY - Size) * 0.5f;
+			DrawMap(*Layout, Bx, By, Size, true);
+			BigMapBox = FBox2D(FVector2D(Bx, By), FVector2D(Bx + Size, By + Size));
 		}
 		else
 		{
@@ -119,6 +224,44 @@ void AFishtankHUD::DrawHUD()
 		GetTextSize(Fps, Fw, Fh, GEngine->GetMediumFont(), Scale * 1.2f);
 		const float Fx = bPhone ? (Canvas->ClipX - Fw) * 0.5f : 20.f * Scale;
 		DrawText(Fps, Ink, Fx, 20.f * Scale, GEngine->GetMediumFont(), Scale * 1.2f);
+	}
+	// 0.3.0 glass-bottom boat: by it at the surface, the prompt to board; aboard, how to leave and look around.
+	const AFishPawn* Fish = PlayerOwner ? Cast<AFishPawn>(PlayerOwner->GetPawn()) : nullptr;
+	BoardBox = FBox2D(ForceInit);
+	LeaveBox = FBox2D(ForceInit);
+	ViewBox = FBox2D(ForceInit);
+	if (Fish && Fish->IsAboard())
+	{
+		LeaveBox = DrawBoatPrompt(bPhone ? TEXT("Leave boat") : TEXT("E  leave the boat      Look around:  mouse, touchpad or arrow keys"), Scale);
+	}
+	else if (Fish && Fish->CanBoard())
+	{
+		BoardBox = DrawBoatPrompt(TEXT("Tap / press E to board"), Scale);
+	}
+	// 0.3.0: on a phone, a small View tap box at the top, just left of the small map, changes the camera view (not
+	// aboard the boat, which has its own). Clear of the help box on the left and the frame rate in the middle.
+	if (bPhone && !(Fish && Fish->IsAboard()))
+	{
+		const TCHAR* ViewLabel = TEXT("View");
+		float Vw = 0.f, Vh = 0.f;
+		GetTextSize(ViewLabel, Vw, Vh, GEngine->GetMediumFont(), Scale * 1.2f);
+		const float MapLeft = Canvas->ClipX - 230.f * Scale - 20.f * Scale; // as the small map is placed above
+		const float Vx = MapLeft - 40.f * Scale - Vw, Vy = 20.f * Scale + 14.f * Scale;
+		const float Margin = 14.f * Scale;
+		DrawRect(Panel, Vx - Margin, Vy - Margin * 0.6f, Vw + 2.f * Margin, Vh + 1.2f * Margin);
+		DrawText(ViewLabel, Ink, Vx, Vy, GEngine->GetMediumFont(), Scale * 1.2f);
+		ViewBox = FBox2D(FVector2D(Vx - Margin, Vy - Margin * 0.6f), FVector2D(Vx + Vw + Margin, Vy + Vh + Margin * 0.6f));
+	}
+	// The view's name, for 2 seconds after it changes, a third of the way down the screen.
+	if (ViewNameTime > 0.f)
+	{
+		const FString Name = FString::Printf(TEXT("View: %s"), AFishPawn::ViewName(ShownView));
+		float Nw = 0.f, Nh = 0.f;
+		GetTextSize(Name, Nw, Nh, GEngine->GetMediumFont(), Scale * 1.6f);
+		const float Nx = (Canvas->ClipX - Nw) * 0.5f, Ny = Canvas->ClipY * 0.3f;
+		const FLinearColor Fade(1.f, 1.f, 1.f, FMath::Clamp(ViewNameTime / 0.5f, 0.f, 1.f));
+		DrawRect(Panel * Fade, Nx - 16.f * Scale, Ny - 8.f * Scale, Nw + 32.f * Scale, Nh + 16.f * Scale);
+		DrawText(Name, Ink * Fade, Nx, Ny, GEngine->GetMediumFont(), Scale * 1.6f);
 	}
 	if (bShowControls)
 	{
@@ -212,6 +355,54 @@ void AFishtankHUD::DrawMap(const FSeaLayout& Layout, float X, float Y, float Siz
 		DrawText(TEXT("Open sea"), Ink, X + Size * 0.5f - 35.f * TextScale, Y + 6.f * TextScale, Font, TextScale);
 	}
 
+	// 0.3.0: what lives where, as it moves: the middle of each school of fish, each shark and each octopus.
+	const float Mark = FMath::Max(Size * (bLabels ? 0.01f : 0.016f), 3.f);
+	auto MarkAt = [&](EMapMark Kind, const FVector& W)
+	{
+		if (MapArea.IsInside(FVector2D(W.X, W.Y)))
+		{
+			DrawMarker(Kind, ToScreen(FVector2D(W.X, W.Y)), Mark);
+		}
+	};
+	const AFishtankGameMode* Mode = ModeOf(GetWorld());
+	if (const ASeaLife* Life = Mode ? Mode->GetLife() : nullptr)
+	{
+		TArray<FVector> Schools, Sharks;
+		Life->GetMapSpots(Schools, Sharks);
+		for (const FVector& W : Schools)
+		{
+			MarkAt(EMapMark::School, W);
+		}
+		for (const FVector& W : Sharks)
+		{
+			MarkAt(EMapMark::Shark, W);
+		}
+	}
+	if (const ASeaCrawlers* Crawlers = Mode ? Mode->GetCrawlers() : nullptr)
+	{
+		for (const FVector& W : Crawlers->GetOctopusSpots())
+		{
+			MarkAt(EMapMark::Octopus, W);
+		}
+	}
+	if (const AGlassBoat* Boat = Mode ? Mode->GetBoat() : nullptr)
+	{
+		MarkAt(EMapMark::Boat, Boat->GetActorLocation());
+	}
+	if (bLabels)
+	{
+		DrawLegend(X, Y, Size, TextScale);
+		const TCHAR* Pick = FishtankPhone::IsPhone() ? TEXT("Tap a spot to swim there") : TEXT("Click a spot to swim there.  Any key stops.");
+		DrawText(Pick, Ink, X, Y - Pad - 34.f * TextScale, GEngine->GetMediumFont(), TextScale);
+	}
+	// 0.3.0: where you're swimming to, when a spot was picked on the big map.
+	const AFishPawn* Traveller = PlayerOwner ? Cast<AFishPawn>(PlayerOwner->GetPawn()) : nullptr;
+	if (Traveller && Traveller->IsTravelling())
+	{
+		const FVector2D Goal = Traveller->GetTravelTarget();
+		MarkAt(EMapMark::Target, FVector(Goal.X, Goal.Y, 0.0));
+	}
+
 	// You: an arrow pointing the way you face.
 	const APawn* Me = PlayerOwner ? PlayerOwner->GetPawn() : nullptr;
 	if (Me && PlayerOwner)
@@ -244,14 +435,20 @@ void AFishtankHUD::DrawControls(float Scale)
 		TEXT("Swim:  W forward,  S back,  A and D sideways"),
 		TEXT("Up and down:  Space up,  C or Ctrl down"),
 		TEXT("Faster:  hold Shift"),
-		TEXT("Map:  M      Frame rate:  F      Full screen:  F11      Hide this:  H      Quit:  Esc"),
+		TEXT("Map:  M,  then click a spot to swim there (any key stops)"),
+		TEXT("Camera view:  V"),
+		TEXT("Glass-bottom boat:  swim up under it and press E;  E again to leave"),
+		TEXT("Frame rate:  F      Full screen:  F11      Hide this:  H      Quit:  Esc"),
 	};
 	// 0.2.7: a phone has thumb sticks, not keys. The box sits top-left, clear of the left stick.
 	static const TCHAR* PhoneLines[] = {
 		TEXT("Left stick:  swim forward, back and sideways"),
 		TEXT("Right stick:  turn, and look up or down"),
 		TEXT("Up and down:  look that way and swim"),
-		TEXT("Map:  tap it      Hide this:  tap it"),
+		TEXT("Map:  tap it,  then tap a spot to go there"),
+		TEXT("Camera:  tap View"),
+		TEXT("Boat:  swim up under it,  tap to board"),
+		TEXT("Hide this:  tap it"),
 	};
 	const bool bPhone = FishtankPhone::IsPhone();
 	const TCHAR* const* Lines = bPhone ? PhoneLines : PcLines;
@@ -273,4 +470,110 @@ void AFishtankHUD::DrawControls(float Scale)
 	{
 		DrawText(Lines[i], i == 0 ? Ink : Soft, X, Y + i * Line, Font, Scale);
 	}
+}
+
+void AFishtankHUD::DrawMarker(EMapMark Kind, const FVector2D& At, float R)
+{
+	const float T = FMath::Max(R * 0.4f, 1.5f); // line thickness
+	// A ring of short lines (the canvas has no circles), for the octopus and the travel target.
+	auto Ring = [this, &At](float Radius, const FLinearColor& Colour, float Thick)
+	{
+		constexpr int32 Sides = 12;
+		for (int32 k = 0; k < Sides; ++k)
+		{
+			const float A0 = 2.f * PI * k / Sides, A1 = 2.f * PI * (k + 1) / Sides;
+			DrawLine(At.X + FMath::Cos(A0) * Radius, At.Y + FMath::Sin(A0) * Radius, At.X + FMath::Cos(A1) * Radius, At.Y + FMath::Sin(A1) * Radius, Colour, Thick);
+		}
+	};
+	switch (Kind)
+	{
+	case EMapMark::School:
+		// A filled yellow square.
+		DrawRect(MarkEdge, At.X - R - 1.f, At.Y - R - 1.f, 2.f * R + 2.f, 2.f * R + 2.f);
+		DrawRect(SchoolColour, At.X - R, At.Y - R, 2.f * R, 2.f * R);
+		break;
+	case EMapMark::Octopus:
+		// A pink ring with a dot in the middle.
+		Ring(R * 1.1f, MarkEdge, T + 2.f);
+		Ring(R * 1.1f, OctopusColour, T);
+		DrawRect(OctopusColour, At.X - R * 0.3f, At.Y - R * 0.3f, R * 0.6f, R * 0.6f);
+		break;
+	case EMapMark::Shark:
+	{
+		// A white triangle, point up, like a fin.
+		const FVector2D Tip(At.X, At.Y - R * 1.4f), L(At.X - R * 1.2f, At.Y + R), Rt(At.X + R * 1.2f, At.Y + R);
+		for (int32 Pass = 0; Pass < 2; ++Pass)
+		{
+			const FLinearColor& C = Pass == 0 ? MarkEdge : SharkColour;
+			const float Th = Pass == 0 ? T + 2.f : T;
+			DrawLine(Tip.X, Tip.Y, L.X, L.Y, C, Th);
+			DrawLine(L.X, L.Y, Rt.X, Rt.Y, C, Th);
+			DrawLine(Rt.X, Rt.Y, Tip.X, Tip.Y, C, Th);
+		}
+		DrawRect(SharkColour, At.X - R * 0.35f, At.Y - R * 0.1f, R * 0.7f, R * 0.7f);
+		break;
+	}
+	case EMapMark::Boat:
+		// A pale blue bar, longer than it is wide.
+		DrawRect(MarkEdge, At.X - R * 1.6f - 1.f, At.Y - R * 0.7f - 1.f, R * 3.2f + 2.f, R * 1.4f + 2.f);
+		DrawRect(BoatColour, At.X - R * 1.6f, At.Y - R * 0.7f, R * 3.2f, R * 1.4f);
+		break;
+	case EMapMark::Target:
+		// A green ring with a cross through it.
+		Ring(R * 1.6f, MarkEdge, T + 2.f);
+		Ring(R * 1.6f, TargetColour, T);
+		DrawLine(At.X - R * 2.2f, At.Y, At.X + R * 2.2f, At.Y, TargetColour, T);
+		DrawLine(At.X, At.Y - R * 2.2f, At.X, At.Y + R * 2.2f, TargetColour, T);
+		break;
+	}
+}
+
+void AFishtankHUD::DrawLegend(float X, float Y, float Size, float TextScale)
+{
+	struct FRow
+	{
+		EMapMark Kind;
+		const TCHAR* Text;
+	};
+	static const FRow Rows[] = {
+		{ EMapMark::School, TEXT("School of fish") },
+		{ EMapMark::Shark, TEXT("Shark") },
+		{ EMapMark::Octopus, TEXT("Octopus") },
+		{ EMapMark::Boat, TEXT("Glass-bottom boat") },
+		{ EMapMark::Target, TEXT("Where you're swimming to") },
+	};
+	UFont* Font = GEngine->GetSmallFont();
+	const float Line = 22.f * TextScale;
+	const float R = FMath::Max(Size * 0.01f, 3.f);
+	float W = 0.f;
+	for (const FRow& Row : Rows)
+	{
+		float Tw = 0.f, Th = 0.f;
+		GetTextSize(Row.Text, Tw, Th, Font, TextScale);
+		W = FMath::Max(W, Tw);
+	}
+	const int32 Count = static_cast<int32>(UE_ARRAY_COUNT(Rows));
+	const float Left = X + 10.f * TextScale;
+	const float Top = Y + Size - 10.f * TextScale - Line * Count;
+	DrawRect(Panel, Left - 6.f * TextScale, Top - 6.f * TextScale, W + 40.f * TextScale, Line * Count + 8.f * TextScale);
+	for (int32 i = 0; i < Count; ++i)
+	{
+		const float Ry = Top + i * Line;
+		DrawMarker(Rows[i].Kind, FVector2D(Left + 10.f * TextScale, Ry + Line * 0.5f), R);
+		DrawText(Rows[i].Text, Ink, Left + 26.f * TextScale, Ry + 2.f * TextScale, Font, TextScale);
+	}
+}
+
+FBox2D AFishtankHUD::DrawBoatPrompt(const FString& Text, float Scale)
+{
+	UFont* Font = GEngine->GetMediumFont();
+	const float TextScale = Scale * 1.3f;
+	float W = 0.f, H = 0.f;
+	GetTextSize(Text, W, H, Font, TextScale);
+	const float X = (Canvas->ClipX - W) * 0.5f, Y = Canvas->ClipY * 0.72f;
+	const float Margin = 16.f * Scale;
+	const FBox2D Box(FVector2D(X - Margin, Y - Margin * 0.7f), FVector2D(X + W + Margin, Y + H + Margin * 0.7f));
+	DrawRect(Panel, Box.Min.X, Box.Min.Y, Box.Max.X - Box.Min.X, Box.Max.Y - Box.Min.Y);
+	DrawText(Text, BoatColour, X, Y, Font, TextScale);
+	return Box;
 }
