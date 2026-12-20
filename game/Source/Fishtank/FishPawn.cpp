@@ -510,9 +510,9 @@ void AFishPawn::StepDragSteer(float Dt, APlayerController* PC, float& Turn)
 	const float YawRate = 100.f * TurnAxis * (0.35f + 0.65f * FMath::Abs(TurnAxis));
 	SteerYaw = FMath::Fmod(SteerYaw + YawRate * Dt, 360.f);
 	Turn = YawRate / 25.f; // the fish leans into it as for a keyboard turn
-	// Climbing and diving: the nose eases toward up to 40 degrees up or down, and back to level when the drag is
+	// Climbing and diving: the nose eases toward up to 35 degrees up or down, and back to level when the drag is
 	// sideways or the finger lifts, so the fish can't end up pointing straight up or down.
-	SteerPitch = FMath::FInterpTo(SteerPitch, ClimbAxis * 40.f, Dt, 2.5f);
+	SteerPitch = FMath::FInterpTo(SteerPitch, ClimbAxis * 35.f, Dt, 2.5f);
 	// Swim the way it heads. When the finger lifts, the swim fades out over about a second (quickly at first, as
 	// water slows a fish), so it glides to a stop. Deceleration is raised so the speed can follow the fade.
 	const bool bBoost = PC->IsInputKeyDown(EKeys::LeftShift) || PC->IsInputKeyDown(EKeys::RightShift);
