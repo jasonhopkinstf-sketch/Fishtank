@@ -275,6 +275,19 @@ void AFishtankGameMode::DressPlayer(AFishPawn* Pawn)
 		Mesh = SeaMeshAsset::MakeTransient(Layout.BuildSpecies(*Sp), Mat, Pawn, false);
 	}
 	Pawn->SetBody(Mesh, Mat, Sp->Body == TEXT("ray") ? Sp->RaySpan : Sp->Look.Length, Sp->Speed, Sp->WiggleRate);
+	// 0.3.1: the player looks like a detailed fish (Goldline unless the settings or -FTPlayerFish say otherwise), at
+	// the size the species above gives. The phone draws it too: it is only one fish.
+	int32 PlayerFish = GetDefault<UFishtankSettings>()->PlayerFish;
+	FParse::Value(FCommandLine::Get(), TEXT("FTPlayerFish="), PlayerFish);
+	if (PlayerFish >= 0 && Sp->Body != TEXT("ray"))
+	{
+		UStaticMesh* HeroBody = nullptr;
+		UStaticMesh* HeroFins = nullptr;
+		UMaterialInterface* HeroBodyMat = nullptr;
+		UMaterialInterface* HeroFinMat = nullptr;
+		HeroFishShapes::LoadParts(PlayerFish, Pawn, HeroBody, HeroFins, HeroBodyMat, HeroFinMat);
+		Pawn->SetHeroBody(HeroBody, HeroBodyMat, HeroFins, HeroFinMat, HeroFishShapes::BuiltLength);
+	}
 	// 0.2.2 shadow test: -FTOff=player hides your own fish, -FTOff=playershadow keeps it but stops its shadow.
 	if (IsOff(TEXT("player")))
 	{
