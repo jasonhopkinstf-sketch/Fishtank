@@ -24,7 +24,7 @@ Each release on GitHub has `Fishtank-windows-<version>.zip`, which Maijel's Fish
 
 Double-click `game\package.cmd`. The game lands in `game\Packaged\Windows\Fishtank.exe`. If Inno Setup is installed, it also makes `game\Packaged\Fishtank-Setup-<version>.exe`.
 
-For a release, run `game\Tools\build-unattended.ps1` then `game\Tools\package-unattended.ps1`, which makes `game\Packaged\Fishtank-windows-<version>.zip` and attach that file to the release for the version.
+Releases go out by themselves: Ernest builds every pushed change ("Built on Ernest"), and a merge into main publishes that build as the release for its version ("Release from Ernest"). See `docs/ERNEST_RUNNER.md`. By hand: `game\Tools\build-unattended.ps1`, then `game\Tools\package-unattended.ps1` and `game\Tools\package-android.ps1`.
 
 ## Change the sea
 

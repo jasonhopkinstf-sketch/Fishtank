@@ -1,0 +1,43 @@
+# Release from Ernest: a merge into main publishes that version as a GitHub release (the Windows zip and the phone APK),
+# which is what Maijel offers as Install. It reuses the files "Built on Ernest" already made and secret-checked for the
+# same code (matched by git tree, which a squash merge keeps), and builds them first only if it has none.
+# A version already released is left alone: bump ProjectVersion in game/Config/DefaultGame.ini for each new version.
+#
+# Same safety as ernest-build.yml: a push to main or a start by hand only, never a pull request trigger.
+name: Release from Ernest
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write   # to publish the release and its files, with the token GitHub gives this run (no stored secret)
+
+concurrency:
+  group: release-from-ernest
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Release from Ernest
+    if: github.repository == 'jasonhopkinstf-sketch/Fishtank'
+    runs-on: [self-hosted, Windows, ernest]
+    timeout-minutes: 300
+    steps:
+      - name: Check out this commit in Ernest's build folder
+        shell: powershell
+        run: |
+          $dir = if ($env:FISHTANK_BUILD_DIR) { $env:FISHTANK_BUILD_DIR } else { Join-Path $env:USERPROFILE 'FishtankBuild' }
+          if (-not (Test-Path (Join-Path $dir '.git'))) { git clone "https://github.com/$env:GITHUB_REPOSITORY.git" $dir; if ($LASTEXITCODE) { exit 1 } }
+          git -C $dir fetch --no-tags origin $env:GITHUB_SHA; if ($LASTEXITCODE) { exit 1 }
+          git -C $dir checkout --force --detach $env:GITHUB_SHA; if ($LASTEXITCODE) { exit 1 }
+          git -C $dir clean -fd
+          [IO.File]::AppendAllText($env:GITHUB_ENV, "FISHTANK_DIR=$dir`n")
+      - name: Publish the release
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File "$env:FISHTANK_DIR\game\Tools\ci-release.ps1" -Sha $env:GITHUB_SHA -Repo $env:GITHUB_REPOSITORY
+          exit $LASTEXITCODE
