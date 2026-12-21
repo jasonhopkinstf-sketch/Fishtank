@@ -13,7 +13,7 @@ $builds = if ($env:FISHTANK_BUILDS) { $env:FISHTANK_BUILDS } else { Join-Path $e
 function Say([string]$line) { $line; if ($env:GITHUB_STEP_SUMMARY) { Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value $line } }
 # Keep Ernest awake while it builds or uploads (see ci-build.ps1).
 Add-Type -Namespace Fishtank -Name Power -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint esFlags);'
-[void][Fishtank.Power]::SetThreadExecutionState([uint32]'0x80000001')
+[void][Fishtank.Power]::SetThreadExecutionState([uint32]2147483649)
 if (-not $env:GH_TOKEN) { 'No GitHub token for this run, so nothing can be published.'; exit 1 }
 
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
