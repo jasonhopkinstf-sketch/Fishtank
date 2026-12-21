@@ -13,6 +13,12 @@ Set-Location $game
 $builds = if ($env:FISHTANK_BUILDS) { $env:FISHTANK_BUILDS } else { Join-Path $env:USERPROFILE 'FishtankBuilds' }
 function Say([string]$line) { $line; if ($env:GITHUB_STEP_SUMMARY) { Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value $line } }
 
+# Keep Ernest from going to sleep while it builds: an idle laptop sleeps after a few minutes, and GitHub then loses the
+# runner and fails the build ("The self-hosted runner lost communication with the server"). This holds only while this
+# script runs, and doesn't stop the lid from putting it to sleep.
+Add-Type -Namespace Fishtank -Name Power -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint esFlags);'
+[void][Fishtank.Power]::SetThreadExecutionState([uint32]'0x80000001')   # ES_CONTINUOUS | ES_SYSTEM_REQUIRED
+
 $tree = (git -C $root rev-parse "$Sha^{tree}").Trim()
 if ($LASTEXITCODE -ne 0 -or $tree -notmatch '^[0-9a-f]{40}$') { "Can't read commit $Sha."; exit 1 }
 $version = ((Select-String -Path 'Config\DefaultGame.ini' -Pattern '^ProjectVersion=(.+)$').Matches[0].Groups[1].Value).Trim()
